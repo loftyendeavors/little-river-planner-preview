@@ -31,7 +31,7 @@
   }[store && store.readOnly] || '');
   const rebuild = () => { state.engine = E.create(state.plan, Lib); };
   /** What this app keeps beside a plan, apart from the plan's own records. It travels in a plan file's own note (see withOwn). */
-  const OWN_KEYS = ['crates', 'trayStart', 'trays', 'groups', 'facts', 'waiting', 'supplies', 'runs', 'buyerDemand', 'harvestEntries', 'waterFeed'];
+  const OWN_KEYS = ['crates', 'trayStart', 'trays', 'groups', 'facts', 'waiting', 'supplies', 'runs', 'buyerDemand', 'harvestEntries', 'waterFeed', 'chores'];
   /**
    * A fingerprint of what the plan says: the same for the same plan, whenever and wherever it was opened. The app's own
    * bookkeeping (when the plan was loaded, from which file) is left out. Sync and snapshots tell "changed" from "the same" by it.
@@ -2719,7 +2719,7 @@
     return { ok: false, why: 'The plan here kept changing while the two were being joined. It is tried again at the next look.' };
   }
   const WORDS = { seedInventory: 'seed on hand', assumptions: 'the assumptions', beds: 'the layout', gardens: 'the layout', map: 'the layout', containers: 'the layout', varieties: 'the crop library', crops: 'the crop library', cropUnits: 'the crop library',
-    nursery: 'the nursery', liveTrayPlans: 'tray demand', settings: 'the farm’s settings', customers: 'customers', planningPreferences: 'planning settings', 'own.waiting': 'what waits to be placed', 'own.runs': 'successions', 'own.supplies': 'supplies', 'own.waterFeed': 'water and feed', 'own.harvestEntries': 'harvest records', 'own.buyerDemand': 'buyer demand' };
+    nursery: 'the nursery', liveTrayPlans: 'tray demand', settings: 'the farm’s settings', customers: 'customers', planningPreferences: 'planning settings', 'own.waiting': 'what waits to be placed', 'own.runs': 'successions', 'own.supplies': 'supplies', 'own.waterFeed': 'water and feed', 'own.harvestEntries': 'harvest records', 'own.buyerDemand': 'buyer demand', 'own.chores': 'field tasks' };
   /** What was taken in, as a line: "1 sowing recorded, 2 plantings changed". */
   function takenLine(t) {
     const parts = [], n = (count, one, many) => `${UI.num(count)} ${count === 1 ? one : many}`;
@@ -3015,12 +3015,44 @@
     adopt({ ...state.plan, lrfNext: { ...(state.plan.lrfNext || {}), passedOver } }, state.engine);
   }
 
+  /** Ad-hoc field & bed-prep chores (lrfNext.chores): bed prep, granular fertilize, row cover, weed, trellis, irrigate. */
+  const chores = () => Array.isArray(state.plan?.lrfNext?.chores) ? state.plan.lrfNext.chores : [];
+  function addChore({ title, kind = 'prep', date, bedId = null, gardenId = null, note = '' }) {
+    const clean = String(title || '').trim();
+    if (!clean) return null;
+    const rec = { id: 'ch-' + uid(), title: clean, kind: String(kind || 'prep'), date: String(date || todayText()), bedId: bedId || null, gardenId: gardenId || null, note: String(note || '').trim(), doneOn: null };
+    const before = state.plan.lrfNext?.chores || null, after = [...chores(), rec];
+    if (!commit(`Add field task: ${clean}`, [{ kind: 'own', key: 'chores', before, after }], { unchecked: true })) return null;
+    return rec;
+  }
+  function toggleChore(id, doneOn) {
+    const list = chores(), at = list.findIndex(x => x.id === id);
+    if (at < 0) return false;
+    const before = list, next = list.slice();
+    next[at] = { ...list[at], doneOn: doneOn || null };
+    return commit(doneOn ? `Done: ${list[at].title}` : `Reopen: ${list[at].title}`, [{ kind: 'own', key: 'chores', before, after: next }], { unchecked: true });
+  }
+  function deleteChore(id) {
+    const list = chores(), cur = list.find(x => x.id === id);
+    if (!cur) return false;
+    const next = list.filter(x => x.id !== id);
+    return commit(`Remove field task: ${cur.title}`, [{ kind: 'own', key: 'chores', before: list, after: next.length ? next : null }], { unchecked: true });
+  }
+  function setBedRestPeriods(bedId, periods, label) {
+    const bed = state.engine && state.engine.bedOf(bedId);
+    if (!bed) return false;
+    const after = { ...bed };
+    if (periods && periods.length) after.restPeriods = periods; else delete after.restPeriods;
+    return commit(label || `Update rest periods on ${bedLabel(bed)}`, [{ kind: 'bed', before: bed, after }], { unchecked: true });
+  }
+
   on('plan', () => Thumbs.index(state.plan));   // first listener: views drawn after it see the right crop pictures
 
   root.LRFApp = {
     state, on, emit, start, planYear, setDate, select, setView, arm, bedLabel, cropLabel,
-    commit, undo, redo, lastChange, refuse, setLines, setUse, setGives, setPlantedIn, farmDates, farmDatesPreview, setFarmDates, shareDrop, applyShare, askShare, asksToShare, equalShares, planVarieties, addVarieties, sendToWait, mixing: () => state.mixing, endMixing: () => setMixing(null), updatePlanting, updateBeds, removePlantings, preview, place, addPlantings, openAhead, setAssumption, setGardenType, setStart, setStarts, setYield, setSell, setSellV, setLooked, setStartLooked, setStarting, setHouse, setHouseFarm, weeklyOverplanting, setWeeklyOverplanting, addThing, setThing, removeThing, thingWaits, thingWhy, THING_UNITS, sellOps, thingsAfter,
+    commit, undo, redo, lastChange, refuse, setLines, setUse, setGives, setPlantedIn, farmDates, farmDatesPreview, setFarmDates, shareDrop, applyShare, askShare, asksToShare, equalShares, planVarieties, addVarieties, sendToWait, mixing: () => state.mixing, endMixing: () => setMixing(null), updatePlanting, updateBeds, setBedRestPeriods, removePlantings, preview, place, addPlantings, openAhead, setAssumption, setGardenType, setStart, setStarts, setYield, setSell, setSellV, setLooked, setStartLooked, setStarting, setHouse, setHouseFarm, weeklyOverplanting, setWeeklyOverplanting, addThing, setThing, removeThing, thingWaits, thingWhy, THING_UNITS, sellOps, thingsAfter,
     auditSurvey, auditStudy, auditPreview, auditApply,
+    chores, addChore, toggleChore, deleteChore,
     waiting, waitingOne, placeWaiting, removeWaiting, updateWaiting, runs, addRun, removeRun, runEditRecords, editMembers, previewRunEdit, applyRunEdit, harvestEntries, harvestProducts, recordHarvest, takeBackHarvest, startPlan, startPlanCheck, canStartPlan: () => isSample() && !state.unreadable && !elsewhere() && !cloudMayHoldPlan(),
     revise: assume, impact, varietyRecord, keepVarietyRecord, keepThumb, addPhotos, openFiles, rebuildThumbs, photoGaps, photoSource, loadInventory, inventoryNow, stockNow, editStock, packsFor, coverFor, sowingOf, recordSowing, takeBackSowing, recordSowings, takeBackSowings, planSowings, recordWork, previewWork, takeBackWork, delayWork, skipWork, noteWork, failedRange, previewFailed, markFailed, seasonRecords, takeBackSeason, today: todayText, uid, storage: () => (store ? store.backend : 'memory'),
     yieldOps, engineAfter: ops => E.create(withOps(state.plan, ops, 'do'), Lib),

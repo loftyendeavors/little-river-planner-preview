@@ -264,10 +264,13 @@
           h('small.card-note', split ? `Uses ${f.rows.count} of ${f.rows.total} rows. The others are free for another crop.` : 'Uses every row. Release some to grow another crop alongside.')) : null,
         e.isSoilBed(bed) ? P.matesBox(e, p) : null,
         P.severalPart(e, p, r, draw)]),
-      fold('days', `${p.dtm > 0 ? 'Its own' : 'Your list'}: ${num(c.dtm)} days · pick ${r.harvestMode === 'season' && !(p.hw > 0) ? 'to the season’s end' : plural(r.harvestDays, 'day')}`, () => [
+      fold('days', `${p.dtm > 0 ? 'Its own' : 'Your list'}: ${num(c.dtm)} days · pick ${r.harvestMode === 'season' && !(p.hw > 0) ? 'to the season’s end' : plural(r.harvestDays, 'day')}${p.rowCover ? ` · row cover +${num(p.rowCoverAdvance || 0)}d` : ''}`, () => [
         h('div.card-boxes',
           box('Days to harvest', h('input', { type: 'number', min: 1, max: 730, dataset: { hook: 'card-dtm' }, value: p.dtm > 0 ? p.dtm : '', placeholder: String(c.dtm), onchange: ev => set(Ed.dtm(p, ev.target.value)) })),
           box('Harvest days', h('input', { type: 'number', min: 0, max: 400, dataset: { hook: 'card-hw' }, value: p.hw != null && p.hw !== '' ? p.hw : '', placeholder: r.harvestMode === 'season' ? 'To season end' : String(c.hw), onchange: ev => set(Ed.hw(ev.target.value)) }))),
+        e.isSoilBed(bed) && (e.gardenOf(bed) || {}).type === 'field' ? h('div.rc-box',
+          h('label.card-tick', h('input', { type: 'checkbox', checked: !!p.rowCover, onchange: ev => set([{ rowCover: ev.target.checked, rowCoverAdvance: ev.target.checked ? (p.rowCoverAdvance > 0 ? p.rowCoverAdvance : 14) : null }, ev.target.checked ? 'Add row cover' : 'Remove row cover']) }), h('span', 'Under row cover / low tunnel')),
+          p.rowCover ? h('label.rc-adv', h('span', 'Spring advance (days)'), h('input', { type: 'number', min: 0, max: 60, step: 1, value: p.rowCoverAdvance ?? 14, onchange: ev => set([{ rowCoverAdvance: Math.max(0, Math.min(60, Math.round(+ev.target.value || 0))) }, 'Change row cover advance']) })) : null) : null,
         h('p.card-note', { dataset: { hook: 'card-days-said' } }, P.daysSaid(e, p, r)),
         P.yieldLine(e, p, r),
         stand,
@@ -841,7 +844,23 @@
       h('p.card-sums', { dataset: { hook: 'card-sums' } }, `${plural(all.length, 'planting')} this season · ${now}`),
       editable ? h('label.card-tick', sale, h('span', 'Grown for sale'), use.by === 'garden' ? h('small', `As all of ${g.name || 'its garden'}`) : null) : null,
       all.length ? h('div.card-list', all.map(rowOf)) : h('p.card-note', 'Nothing planned here yet. Drag a crop onto this bed.'),
-      openings.length ? h('div.card-list.card-opens', openings.map(openRow)) : null];
+      openings.length ? h('div.card-list.card-opens', openings.map(openRow)) : null,
+      soil ? (() => {
+        const list = (bed.restPeriods || []).filter(r => r && r.active !== false);
+        const fromIn = h('input', { type: 'date', value: E.d2s(date), 'aria-label': 'Rest start date' });
+        const toIn = h('input', { type: 'date', value: E.d2s(E.addDays(date, 21)), 'aria-label': 'Rest end date' });
+        const whyIn = h('input', { type: 'text', placeholder: 'e.g. Silage tarp, solarize, fallow', value: 'Silage tarp', 'aria-label': 'Reason for bed rest' });
+        return h('details.bed-rest', { open: list.length > 0 },
+          h('summary', `Tarping & bed rest${list.length ? ` · ${list.length}` : ''}`),
+          list.length ? h('ul.bed-rest-list', list.map(rp => h('li',
+            h('span', h('b', rp.reason || 'Resting'), ` · ${day(E.s2d(rp.from))} – ${day(E.s2d(rp.to))}`),
+            h('button.btn.quiet.small', { type: 'button', onclick: () => { App.setBedRestPeriods(bed.id, list.filter(x => x.id !== rp.id), `Remove rest period on ${App.bedLabel(bed)}`); UI.toast('Rest period removed.', { label: 'Undo', run: App.undo }); } }, 'Remove')))) : null,
+          h('div.bed-rest-add', fromIn, toIn, whyIn, h('button.btn.small', { type: 'button', onclick: () => {
+            if (!fromIn.value || !toIn.value || toIn.value < fromIn.value) { UI.toast('End date must be on or after start date.'); return; }
+            const rec = { id: 'rp-' + App.uid(), from: fromIn.value, to: toIn.value, reason: whyIn.value.trim() || 'Tarp / rest', active: true };
+            if (App.setBedRestPeriods(bed.id, [...list, rec], `Add ${rec.reason} on ${App.bedLabel(bed)}`)) UI.toast(`Added ${rec.reason} on ${App.bedLabel(bed)}.`, { label: 'Undo', run: App.undo });
+          } }, '+ Add rest')));
+      })() : null];
   }
   function bedMenu(bed) {
     const e = eng(), editable = root.LRFMapEdit && (e.isSoilBed(bed) || !e.isPool(bed));

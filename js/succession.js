@@ -841,10 +841,14 @@
     }
     return out.sort((a, b) => a.from - b.from || natural(a.garden.name, b.garden.name) || natural(a.bed.bed, b.bed.bed) || a.a0 - b.a0);
   }
-  /** Crops worth offering for an opening: annual, harvested, grown in the ground. `mine` keeps to crops already in the plan or with varieties saved. */
-  function candidates(eng, mine = true) {
+  /** Crops worth offering for an opening: annual, harvested (or cover crops when asked), grown in the ground. `mine` keeps to crops already in the plan or with varieties saved. */
+  function candidates(eng, mine = true, opts = {}) {
     const used = new Set((eng.plan.plantings || []).map(p => p.cropId)), kept = new Set((eng.plan.varieties || []).filter(v => v.active !== false && !v.deleted).map(v => v.cropId));
-    return eng.crops().filter(c => !c.micro && !eng.isPerennial(c) && !eng.isCoverCrop(c) && c.material !== 'bulb' && +c.dtm > 0 && (!mine || used.has(c.id) || kept.has(c.id)));
+    return eng.crops().filter(c => {
+      if (c.micro || eng.isPerennial(c) || c.material === 'bulb') return false;
+      if (eng.isCoverCrop(c)) return !!opts.includeCover;
+      return +c.dtm > 0 && (!mine || used.has(c.id) || kept.has(c.id));
+    });
   }
   /**
    * Try one crop in one opening. options: { varietyId?, date? (else the first day it may go in), ft? (else the whole opening) }.
@@ -868,13 +872,16 @@
     const fit = eng.fit(p), r = fit.r;
     if (!r) return { ...base, ok: false, why: 'This crop cannot be worked out here' };
     base.r = r; base.through = fit.through;
-    const trouble = seasonTrouble(eng, p, r);
+    const isCover = eng.isCoverCrop(crop);
+    const trouble = isCover ? '' : seasonTrouble(eng, p, r);
     if (trouble) return { ...base, ok: false, why: trouble };
-    const frost = frostNote(eng, p, r);
-    if (!(r.harvestDays > 0) && !(r.frostCut && E.validDate(asked))) return { ...base, ok: false, why: r.frostCut ? frost : 'Nothing would be ready before the season ends' };
-    // a harvest is whole when it has the days it needs; the days the frost cuts off are counted, since the frost stops nothing
-    const need = r.harvestMode === 'season' ? r.expectedHarvestDays : Math.max(1, Math.min(r.c.hw || 1, r.expectedHarvestDays || r.c.hw || 1));
-    if (!(r.harvestDays >= need || (r.frostCut && r.frostCut.plannedDays >= need))) return { ...base, ok: false, why: `Only ${r.harvestDays} of its ${r.harvestMode === 'season' ? r.expectedHarvestDays : r.c.hw} harvest days fit` };
+    const frost = isCover ? '' : frostNote(eng, p, r);
+    if (!isCover) {
+      if (!(r.harvestDays > 0) && !(r.frostCut && E.validDate(asked))) return { ...base, ok: false, why: r.frostCut ? frost : 'Nothing would be ready before the season ends' };
+      // a harvest is whole when it has the days it needs; the days the frost cuts off are counted, since the frost stops nothing
+      const need = r.harvestMode === 'season' ? r.expectedHarvestDays : Math.max(1, Math.min(r.c.hw || 1, r.expectedHarvestDays || r.c.hw || 1));
+      if (!(r.harvestDays >= need || (r.frostCut && r.frostCut.plannedDays >= need))) return { ...base, ok: false, why: `Only ${r.harvestDays} of its ${r.harvestMode === 'season' ? r.expectedHarvestDays : r.c.hw} harvest days fit` };
+    }
     if (frost) base.frost = frost;
     const spare = fit.through === Infinity ? -1 : E.dayDiff(opening.to, fit.through);
     if (!fit.ok || spare < 0) {
@@ -894,11 +901,11 @@
     return { ...base, ok: true, spare, latest, units: y ? y.units : 0, unit: y ? y.unit : '', rotation, family: r.c.family || '' };
   }
   /**
-   * The crops that fit an opening, best first. options: { mine = true, cropId?, covered?: (cropId, from, to) => share of those days the crop is already being picked }.
+   * The crops that fit an opening, best first. options: { mine = true, includeCover = false, cropId?, covered?: (cropId, from, to) => share of those days the crop is already being picked }.
    * A crop the plan has no harvest of in those weeks comes before one it already has plenty of; one that follows its own family comes last.
    */
   function fits(eng, opening, options = {}) {
-    const list = options.cropId ? [eng.crop(options.cropId)].filter(Boolean) : candidates(eng, options.mine !== false), out = [];
+    const list = options.cropId ? [eng.crop(options.cropId)].filter(Boolean) : candidates(eng, options.mine !== false, { includeCover: !!options.includeCover }), out = [];
     for (const crop of list) {
       const t = tryCrop(eng, opening, crop);
       if (!t.ok) continue;

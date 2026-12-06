@@ -39,8 +39,8 @@
   // ── the openings of the plan as it stands, once per plan; what fits each, once per row ──
   let kept = null;
   function source() {
-    const eng = App.state.engine, mine = A().state.O.mine;
-    if (!kept || kept.eng !== eng || kept.mine !== mine) kept = { eng, mine, all: S.openings(eng, { empty: true }), fits: new Map(), crop: new Map(), any: new Map() };
+    const eng = App.state.engine, mine = A().state.O.mine, cover = !!A().state.O.cover;
+    if (!kept || kept.eng !== eng || kept.mine !== mine || kept.cover !== cover) kept = { eng, mine, cover, all: S.openings(eng, { empty: true }), fits: new Map(), crop: new Map(), any: new Map() };
     return kept;
   }
   /** Does anything fit this opening, as its panel would offer it: the panel's crops (LRFSuccession.candidates, his list or the library)
@@ -48,7 +48,7 @@
   function fitsAny(o) {
     const k = source();
     if (!k.any.has(o.id)) {
-      if (!k.cands) k.cands = S.candidates(k.eng, k.mine);
+      if (!k.cands) k.cands = S.candidates(k.eng, k.mine, { includeCover: k.cover });
       k.any.set(o.id, k.fits.has(o.id) ? k.fits.get(o.id).length > 0 : k.cands.some(c => S.tryCrop(k.eng, o, c).ok));
     }
     return k.any.get(o.id);
@@ -104,7 +104,7 @@
   function open(options = {}) {
     if (options.cropId !== undefined) {
       const c = App.state.engine.crop(options.cropId);
-      view.cropId = c && S.candidates(App.state.engine, false).includes(c) ? c.id : '';
+      view.cropId = c && S.candidates(App.state.engine, false, { includeCover: true }).includes(c) ? c.id : '';
       view.scroll = 0; answer = null;
     }
     if (!sheet) build();
@@ -146,6 +146,7 @@
       h('div.op-line',
       cropBox(eng, crop),
       h('label.ah-check.op-mine', h('input', { type: 'checkbox', checked: !A().state.O.mine, onchange: e => { A().state.O.mine = !e.target.checked; kept = null; draw(); } }), h('span', 'Offer crops I do not grow yet')),
+      h('label.ah-check.op-mine', h('input', { type: 'checkbox', checked: !!A().state.O.cover, onchange: e => { A().state.O.cover = e.target.checked; kept = null; draw(); } }), h('span', 'Include cover crops')),
       h('div.seg.op-order', { role: 'group', 'aria-label': 'Order' }, ORDERS.map(([id, name, says]) => h('button', { type: 'button', 'aria-pressed': String(view.order === id), dataset: { hook: 'openings-order', order: id }, title: says, onclick: () => set({ order: id }) }, name)))));
     // two counts, for the ground and days chosen: the openings where something fits (the crop chosen, or anything on his list), and all of them
     const figs = h('p.frame-figs.op-figs', { id: 'opFigs', dataset: { hook: 'openings-figs' } },

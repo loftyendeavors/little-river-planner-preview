@@ -1021,6 +1021,7 @@
         h('h2', { id: 'wkTitle' }, title), tasksHelp,
         h('span.tk-range', { id: 'tkRange' }, k ? [h('button.tk-date', { type: 'button', id: 'tkDate', 'aria-haspopup': 'dialog', title: 'Go to another day', dataset: { act: 'cal' } }, `${near ? FULL[dated.getDay()] + ', ' : ''}${MONTH[dated.getMonth()]} ${dated.getDate()}${dated.getFullYear() === d(now).getFullYear() ? '' : ', ' + dated.getFullYear()}`, CARET()), ' · '] : null, count),
         h('button.btn.tk-pick', {type:'button',dataset:{hook:'task-pick'},onclick:harvestSheet}, 'Record harvest…'),
+        h('button.btn.tk-add-chore', { type: 'button', onclick: () => openChoreModal() }, '+ Field task'),
         framed || phone ? null : h('button.tk-quiet', { type: 'button', id: 'wkPrint', title: 'The week as a sheet to carry: a box for each task and a place for the day it was done', dataset: { act: 'print' } }, 'Print the week'),
         h('button.tk-dots', { type: 'button', id: 'tkMore', 'aria-label': 'More', 'aria-haspopup': 'dialog', title: 'This season’s records', dataset: { act: 'more', hook: 'tasks-more' } }, '⋯')),
       h('section.tk-week', { id: 'tkBar', 'aria-label': 'The week' },
@@ -1040,6 +1041,7 @@
       })),
       isNow ? root.LRFWaterView.tasks() : null,
       h('div.tk-lists', { id: 'tkLists' }, lists),
+      choresSection(now, a, k),
       upcoming(now),
       phone ? null : Bench.line(ui.week));
     swapped = false;
@@ -1261,6 +1263,88 @@
     document.body.append(dlg); dlg.showModal();
   }
 
+  // ── Field & bed chores: bed prep, granular fertilize, row cover, weeding, trellising, irrigating ──
+  const CHORE_KINDS = [
+    ['prep', 'Bed prep'],
+    ['fertilize', 'Granular fertilize'],
+    ['irrigate', 'Irrigate / drip'],
+    ['cover', 'Row cover / tarp'],
+    ['weed', 'Cultivate / weed'],
+    ['trellis', 'Trellis / prune'],
+    ['other', 'Field chore']
+  ];
+  const CHORE_PRESETS = [
+    ['Prep & amend bed', 'prep'],
+    ['Spread compost / lime', 'fertilize'],
+    ['Side-dress granular fertilizer', 'fertilize'],
+    ['Install / pull row cover', 'cover'],
+    ['Pull silage tarp', 'cover'],
+    ['Wheel-hoe / hand weed', 'weed'],
+    ['Trellis / string tomatoes', 'trellis'],
+    ['Lay drip tape / check emitters', 'irrigate']
+  ];
+  function chorePlace(ch) {
+    const eng = App.state.engine;
+    if (ch.bedId) { const b = eng.bedOf(ch.bedId); if (b) return App.bedLabel(b); }
+    if (ch.gardenId) { const g = (App.state.plan.gardens || []).find(x => x.id === ch.gardenId); if (g) return g.name; }
+    return 'Whole farm';
+  }
+  function openChoreModal(prefillDate) {
+    const plan = App.state.plan, eng = App.state.engine;
+    const titleIn = h('input', { type: 'text', placeholder: 'e.g. Spread compost & broadfork beds 1–4' });
+    const kindSel = h('select', {}, CHORE_KINDS.map(([id, label]) => h('option', { value: id }, label)));
+    const dateIn = h('input', { type: 'date', value: prefillDate || ui.day || ui.week || App.today() });
+    const placeSel = h('select', {},
+      h('option', { value: '' }, 'Whole farm'),
+      (plan.gardens || []).filter(g => g.active !== false).map(g => [
+        h('option', { value: 'g:' + g.id }, `${g.name} (whole garden)`),
+        ...(plan.beds || []).filter(b => b.gardenId === g.id && b.active !== false && !eng.isPool(b)).map(b =>
+          h('option', { value: 'b:' + b.id }, `${g.name} · ${eng.isTower(b) ? 'Tower ' : 'Bed '}${b.bed}`))
+      ]));
+    const noteIn = h('input', { type: 'text', placeholder: 'Rate, tool, or crew notes (optional)' });
+    const dlg = h('dialog.dialog.tk-sheet', { oncancel: e => { e.preventDefault(); dlg.close(); dlg.remove(); } },
+      h('h2', 'Add field or bed-prep task'),
+      h('div.chore-chips', CHORE_PRESETS.map(([label, k]) => h('button.chip', { type: 'button', onclick: () => { titleIn.value = label; kindSel.value = k; titleIn.focus(); } }, label))),
+      h('label.fld', h('span', 'Task'), titleIn),
+      h('label.fld', h('span', 'Category'), kindSel),
+      h('label.fld', h('span', 'Date'), dateIn),
+      h('label.fld', h('span', 'Garden or bed'), placeSel),
+      h('label.fld', h('span', 'Notes'), noteIn),
+      h('div.dialog-actions',
+        h('button.btn', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Cancel'),
+        h('button.btn.primary', { type: 'button', onclick: () => {
+          const title = titleIn.value.trim();
+          if (!title) { UI.toast('Enter a task name.'); titleIn.focus(); return; }
+          const pv = placeSel.value, bedId = pv.startsWith('b:') ? pv.slice(2) : null;
+          const gardenId = pv.startsWith('g:') ? pv.slice(2) : bedId ? (eng.bedOf(bedId) || {}).gardenId || null : null;
+          const rec = App.addChore({ title, kind: kindSel.value, date: dateIn.value || App.today(), bedId, gardenId, note: noteIn.value });
+          dlg.close(); dlg.remove();
+          if (rec) { UI.toast(`Added "${rec.title}" for ${shortDay(rec.date)}.`, { label: 'Undo', run: App.undo }); render(); }
+        } }, 'Add task')));
+    document.body.append(dlg); dlg.showModal(); titleIn.focus();
+  }
+  function choresSection(now, a, k) {
+    const list = App.chores ? App.chores() : [];
+    const end = plus(a, 6), isCur = k ? k === now : a === T.monday(now);
+    const inView = list.filter(ch => {
+      if (ch.doneOn) return k ? ch.doneOn === k : ch.doneOn >= a && ch.doneOn <= end;
+      if (k) return isCur ? ch.date <= now : ch.date === k;
+      return isCur ? ch.date <= end : ch.date >= a && ch.date <= end;
+    }).sort((x, y) => (!!x.doneOn - !!y.doneOn) || x.date.localeCompare(y.date));
+    if (!inView.length) return null;
+    const labelOf = id => (CHORE_KINDS.find(x => x[0] === id) || CHORE_KINDS[6])[1];
+    return h('section.tk-chores', { 'aria-label': 'Field and bed chores' },
+      h('header', h('h3', `Field & bed chores · ${num(inView.filter(x => !x.doneOn).length)} open`),
+        h('button.btn.small', { type: 'button', onclick: () => openChoreModal() }, '+ Add')),
+      inView.map(ch => h('div.tk-chore-row' + (ch.doneOn ? '.done' : ''),
+        h('button.tk-tick', { type: 'button', role: 'checkbox', 'aria-checked': String(!!ch.doneOn), 'aria-label': ch.title,
+          onclick: () => { App.toggleChore(ch.id, ch.doneOn ? null : App.today()); render(); } }, h('i', TICK())),
+        h('div',
+          h('span.tk-chore-title', h('span.tk-chore-tag', labelOf(ch.kind)), ch.title),
+          h('span.tk-chore-meta', [chorePlace(ch), ch.doneOn ? `Done ${shortDay(ch.doneOn)}` : (ch.date < now ? `Late · due ${shortDay(ch.date)}` : shortDay(ch.date)), ch.note].filter(Boolean).join(' · '))),
+        h('button.btn.quiet.small', { type: 'button', 'aria-label': `Remove ${ch.title}`, onclick: () => { App.deleteChore(ch.id); UI.toast(`Removed "${ch.title}".`, { label: 'Undo', run: App.undo }); render(); } }, '×'))));
+  }
+
   // ── the printed sheet: the week as a list to carry and tick by hand ──
   const framed = (() => { try { return root.self !== root.top; } catch (_) { return true; } })();
   function lineNote(l) {
@@ -1305,6 +1389,7 @@
     const fill = halfOnly !== 'field' ? fillFigures(openRows) : null;
     const wf = App.state.plan.lrfNext?.waterFeed, dueTanks = halfOnly !== 'nursery' && root.LRFWaterView && root.LRFWaterView.on() && wf
       ? root.LRFWaterFeed.values(wf.tanks).filter(t => root.LRFWaterFeed.reminder(wf, t.id)) : [];
+    const weekChores = halfOnly !== 'nursery' && App.chores ? App.chores().filter(ch => (includeDone || !ch.doneOn) && ch.date >= now && ch.date <= until) : [];
     return h('div.wkp', { dataset: { scope: halfOnly } },
       h('h1', span === 1 ? `${halfLabel}Week of ${from}` : `${halfLabel}${num(span)} weeks from ${from}`),
       h('p.wkp-sub', `${App.farmName()} · Monday ${day(d(now))} to Sunday ${day(last)} · printed ${day(new Date())}`),
@@ -1312,6 +1397,9 @@
         fill.sizes.length ? ' — ' + fill.sizes.map(([label, n]) => `${num(n)} × ${label}`).join(', ') : '') : null,
       dueTanks.length ? h('div.wkp-trays', h('b', 'Feed tank refills due: '), dueTanks.map(t => `${t.name} (${num(t.gallons, 1)} gal)`).join(' · ')) : null,
       sheetTable(week, weekJobs, span > 1, halfOnly) || h('p', span === 1 ? 'Nothing is planned for this week.' : 'Nothing is planned for these weeks.'),
+      weekChores.length ? [h('h2', 'Field & bed chores'), h('table', h('thead', h('tr', h('th'), h('th', 'Day'), h('th', 'Task'), h('th', 'Where'), h('th', 'Done on'))),
+        h('tbody', weekChores.map(ch => h('tr', h('td.wkp-box', ch.doneOn ? '☑' : '☐'), h('td.wkp-day', day(d(ch.date))),
+          h('td', h('b', ch.title), ch.note ? h('span.wkp-note', `Note: ${ch.note}`) : null), h('td', chorePlace(ch)), h('td.wkp-done', ch.doneOn ? day(d(ch.doneOn)) : '')))))] : null,
       // what is late is printed with this week, where it is listed: a task is late by today's date, whatever week is looked at
       now === T.monday(App.today()) && earlier.length + earlierJobs.length ? [h('h2', 'Not recorded from earlier weeks'), sheetTable(earlier, earlierJobs, true, halfOnly)] : null,
       h('p.wkp-foot', 'Tick what was done and write the day. Enter it in the planner afterwards: a task done late moves what comes after it.'));

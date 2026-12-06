@@ -3758,5 +3758,28 @@ body.narrow-full .wk-phone-back { display: inline-flex; align-items: center; min
 .bed.lens-rot-clash .bed-edge { stroke: var(--flag-deep) !important; stroke-width: 2.5px !important; stroke-dasharray: 5 3; }
 .sd-checks { display: grid; gap: var(--space-4); margin-top: var(--space-4); }
 
+/* ── Row cover, tarping/bed rest & Field chores ── */
+.rc-box { display: grid; gap: var(--space-8); padding: var(--space-8) var(--space-12); background: var(--surface); border-radius: var(--corner-8); }
+.rc-adv { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); font-size: var(--type-13); color: var(--ink-2); }
+.rc-adv input { width: 72px; height: var(--control-in); border: 1px solid var(--line); border-radius: var(--corner-8); background: var(--raised); padding: 0 var(--space-8); text-align: right; }
+.bed-rest { border-top: 1px solid var(--line-soft); padding-top: var(--space-8); font-size: var(--type-13); }
+.bed-rest summary { cursor: pointer; font-weight: 600; color: var(--ink-2); padding: var(--space-4) 0; }
+.bed-rest-list { display: grid; gap: var(--space-4); margin: var(--space-8) 0; }
+.bed-rest-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: var(--space-4) var(--space-8); background: var(--surface); border-radius: var(--corner-8); }
+.bed-rest-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); margin-top: var(--space-8); }
+.bed-rest-add input[type="text"] { grid-column: 1 / -1; }
+.bed-rest-add input { height: var(--control-in); border: 1px solid var(--line); border-radius: var(--corner-8); background: var(--surface); padding: 0 var(--space-8); min-width: 0; }
+.bed-rest-add .btn { justify-self: start; margin-left: 0; }
+.tk-chores { background: var(--raised); border-radius: var(--corner-20); box-shadow: var(--shadow-card); padding: var(--space-16); display: grid; gap: var(--space-8); }
+.tk-chores > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
+.tk-chores h3 { font: 700 var(--type-18)/1.2 var(--display); }
+.tk-chore-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--space-8); padding: var(--space-8) 0; border-top: 1px solid var(--line-soft); }
+.tk-chore-row.done .tk-chore-title { text-decoration: line-through; color: var(--muted); }
+.tk-chore-title { font-weight: 600; font-size: var(--type-15); color: var(--ink); }
+.tk-chore-meta { display: block; font-size: var(--type-13); color: var(--muted); }
+.tk-chore-tag { display: inline-block; padding: 1px var(--space-8); border-radius: var(--corner-pill); background: var(--surface); border: 1px solid var(--line-soft); font: 600 var(--type-11) var(--mono); color: var(--ink-2); margin-right: 6px; }
+.chore-chips { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-8) 0; }
+
+
 
 

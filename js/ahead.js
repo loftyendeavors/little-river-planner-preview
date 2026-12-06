@@ -12,7 +12,7 @@
   const { h, clear, num, day, span, plainDays: plain } = UI;
   const $ = id => document.getElementById(id);
   const lower = c => String((c && c.name) || 'crop').toLowerCase();
-  const O = { key: '', mine: true, pick: null, all: false };
+  const O = { key: '', mine: true, cover: false, pick: null, all: false };
 
   // ── what the plan is already picking, so an addition can be judged against it ──
   const forecast = eng => root.LRFHarvestView && eng === App.state.engine ? root.LRFHarvestView.model() : F.build(eng, { year: App.planYear() });
@@ -28,7 +28,7 @@
     };
   }
   /** What fits an opening, as its panel lists it. `extra` is handed to LRFSuccession.fits ({ cropId } for one crop: the Openings list's filter). */
-  const fitsIn = (eng, o, extra) => S.fits(eng, o, { mine: O.mine, covered: pickedShare(forecast(eng)), ...extra });
+  const fitsIn = (eng, o, extra) => S.fits(eng, o, { mine: O.mine, includeCover: O.cover, covered: pickedShare(forecast(eng)), ...extra });
 
   // ───────────────────────────── an opening, in the details panel ─────────────────────────────
   const stat = (label, value) => h('div.stat', h('span', label), h('b', value));
@@ -109,7 +109,7 @@
         fits.length ? h('div.ah-fits', chips, fits.length > shown.length ? h('button.ah-more', { type: 'button', id: 'ahMore', onclick: () => { O.all = true; redraw(); } }, `+${num(fits.length - shown.length)} more`) : null)
           : h('p.note', { id: 'ahNone' }, O.mine ? 'Too short for anything on your crop list.' : 'Too short for any crop in the library.'),
         h('label.ah-check', h('input', { type: 'checkbox', id: 'ahMine', checked: !O.mine, onchange: e => { O.mine = !e.target.checked; O.pick = null; redraw(); } }), h('span', 'Offer crops I do not grow yet')),
-        null),
+        h('label.ah-check', h('input', { type: 'checkbox', id: 'ahCover', checked: !!O.cover, onchange: e => { O.cover = e.target.checked; O.pick = null; redraw(); } }), h('span', 'Include cover crops'))),
       O.pick && O.pick.cropId ? review(o, redraw) : null);
     // shown from the Openings list (js/openings.js), the way back is to the list, where he left it, in the same place
     const back = sel.fromOpenings && root.LRFOpenings ? host.querySelector('#ahToBed') : null;
