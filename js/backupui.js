@@ -295,8 +295,74 @@
       { 'in-step': c.savedAt ? `In step · sent ${when(c.savedAt)}` : 'In step', sending: 'Sending…', joining: 'Taking in another device’s changes…', receiving: 'Opening the cloud’s plan…', checking: 'Looking…', waiting: 'Waiting for a connection', conflict: 'The cloud holds a different plan: choose', newer: 'A newer plan is in the cloud', error: 'Not syncing: see why', empty: 'Connected · nothing sent yet', held: 'Connected · not syncing' }[c.status] || 'Connected';
     $('snapBtn').hidden = !App.snapshotsKept();
   }
+  function openFarmSettings() {
+    if (!App.state.ready) return;
+    const old = $('farmSettingsDlg'); if (old) old.remove();
+    const dlg = h('dialog.dialog.bk.fs-dlg', { id: 'farmSettingsDlg', oncancel: e => { e.preventDefault(); dlg.close(); dlg.remove(); } });
+    const draw = () => {
+      const plan = App.state.plan, st = plan.settings || {};
+      const nameIn = h('input', { type: 'text', value: st.farmName || '', placeholder: 'e.g. Meadowbrook Farm' });
+      const germIn = h('input', { type: 'number', min: 10, max: 100, step: 1, value: st.germ ?? 85 });
+      const bufIn = h('input', { type: 'number', min: 0, max: 200, step: 1, value: st.buffer ?? 15 });
+      const turnIn = h('input', { type: 'number', min: 0, max: 120, step: 1, value: st.turnover ?? 7 });
+      const saveDefaults = () => {
+        const next = { ...st, farmName: nameIn.value.trim() || st.farmName || 'My Farm', germ: Math.max(10, Math.min(100, Math.round(+germIn.value || 85))), buffer: Math.max(0, Math.min(200, Math.round(+bufIn.value || 0))), turnover: Math.max(0, Math.min(120, Math.round(+turnIn.value || 0))) };
+        if (JSON.stringify(next) === JSON.stringify(st)) { UI.toast('No farm settings changed.'); return; }
+        App.commit('Update farm settings', [{ kind: 'settings', before: st, after: next }], { unchecked: true });
+        UI.toast('Farm settings saved.', { label: 'Undo', run: App.undo });
+        draw();
+      };
+      const cName = h('input', { type: 'text', placeholder: 'e.g. 5-gal fabric pot' });
+      const cPlants = h('input', { type: 'number', min: 1, max: 50, step: 1, value: '1' });
+      const cDiam = h('input', { type: 'number', min: 1, max: 60, step: 0.5, value: '12' });
+      const addContainer = () => {
+        const nm = cName.value.trim(); if (!nm) { UI.toast('Enter a container name.'); return; }
+        const rec = { id: 'ct-' + App.uid(), name: nm, shape: 'round', diam: Math.max(1, +cDiam.value || 12), w: Math.max(1, +cDiam.value || 12), l: Math.max(1, +cDiam.value || 12), plants: Math.max(1, Math.round(+cPlants.value || 1)) };
+        App.commit(`Add container type: ${nm}`, [{ kind: 'container', before: null, after: rec }], { unchecked: true });
+        UI.toast(`Added container "${nm}".`, { label: 'Undo', run: App.undo });
+        draw();
+      };
+      const custName = h('input', { type: 'text', placeholder: 'e.g. Saturday Farmers Market' });
+      const custKind = h('select', {}, [['market', 'Farmers market'], ['csa', 'CSA'], ['wholesale', 'Wholesale'], ['restaurant', 'Restaurant'], ['stand', 'Farm stand']].map(([v, t]) => h('option', { value: v }, t)));
+      const addCustomer = () => {
+        const nm = custName.value.trim(); if (!nm) { UI.toast('Enter a buyer or channel name.'); return; }
+        const rec = { id: 'cu-' + App.uid(), name: nm, kind: custKind.value, share: 0, prices: {} };
+        App.commit(`Add buyer: ${nm}`, [{ kind: 'customer', before: null, after: rec }], { unchecked: true });
+        UI.toast(`Added "${nm}".`, { label: 'Undo', run: App.undo });
+        draw();
+      };
+      const containers = plan.containers || [], customers = plan.customers || [];
+      UI.clear(dlg);
+      UI.add(dlg,
+        h('h2', 'Farm settings'),
+        h('section.fs-sec',
+          h('h3', 'Farm & planning defaults'),
+          h('div.fs-grid',
+            h('label.fld', h('span', 'Farm name'), nameIn),
+            h('label.fld', h('span', 'Default germination (%)'), germIn),
+            h('label.fld', h('span', 'Default seed buffer (%)'), bufIn),
+            h('label.fld', h('span', 'Default bed turnover (days)'), turnIn)),
+          h('div.fs-row-act', h('button.btn.primary.small', { type: 'button', onclick: saveDefaults }, 'Save defaults'))),
+        root.LRFWaterView ? h('section.fs-sec', h('h3', 'Water & fertility tab'), root.LRFWaterView.tick()) : null,
+        h('section.fs-sec',
+          h('h3', `Container types (${containers.length})`),
+          containers.length ? h('ul.fs-list', containers.map(c => h('li', h('span', h('b', c.name), ` · ${c.diam || c.w}" · ${c.plants || 1} plant${(c.plants || 1) === 1 ? '' : 's'}`),
+            h('button.btn.quiet.small', { type: 'button', onclick: () => { App.commit(`Remove container: ${c.name}`, [{ kind: 'container', before: c, after: null }], { unchecked: true }); draw(); } }, 'Remove')))) : h('p.bk-note', 'No container types yet.'),
+          h('div.fs-add', cName, h('label.fs-mini', 'in', cDiam), h('label.fs-mini', 'pl', cPlants), h('button.btn.small', { type: 'button', onclick: addContainer }, '+ Add'))),
+        h('section.fs-sec',
+          h('h3', `Buyers & market channels (${customers.length})`),
+          customers.length ? h('ul.fs-list', customers.map(c => h('li', h('span', h('b', c.name), ` · ${c.kind || 'market'}`),
+            h('button.btn.quiet.small', { type: 'button', onclick: () => { App.commit(`Remove buyer: ${c.name}`, [{ kind: 'customer', before: c, after: null }], { unchecked: true }); draw(); } }, 'Remove')))) : h('p.bk-note', 'No buyers or market channels yet.'),
+          h('div.fs-add', custName, custKind, h('button.btn.small', { type: 'button', onclick: addCustomer }, '+ Add'))),
+        h('div.dialog-actions', h('button.btn.primary', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Done')));
+    };
+    draw();
+    document.body.append(dlg);
+    dlg.showModal();
+  }
   function init() {
     const closeMenu = () => { $('dataMenu').hidden = true; $('dataBtn').setAttribute('aria-expanded', 'false'); };
+    if ($('farmSettingsBtn')) $('farmSettingsBtn').addEventListener('click', () => { closeMenu(); openFarmSettings(); });
     $('syncBtn').addEventListener('click', () => { closeMenu(); openSync(); });
     $('snapBtn').addEventListener('click', () => { closeMenu(); openSnaps(); });
     if ($('firstCloud')) $('firstCloud').addEventListener('click', openSync);
@@ -307,5 +373,5 @@
     App.on('joined', () => { strip(); drawDiffered(); if (syncDlg && App.syncInfo().configured) drawSync(); });
     menu();
   }
-  root.LRFBackupUI = { init, openSync, openSnaps, openCloud, keepMine, setJoin, openDiffered };
+  root.LRFBackupUI = { init, openSync, openSnaps, openCloud, keepMine, setJoin, openDiffered, openFarmSettings };
 })(window);

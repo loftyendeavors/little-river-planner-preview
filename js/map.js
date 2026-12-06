@@ -1099,6 +1099,30 @@
     $('mapDimToggle').addEventListener('change', e => { layers.dim = e.currentTarget.checked; try { root.localStorage.setItem(DIM_KEY, layers.dim ? '1' : '0'); } catch (_) { /* as above */ } build(); });
     $('mapLabelToggle').addEventListener('click', e => { layers.labels = !layers.labels; e.currentTarget.setAttribute('aria-pressed', layers.labels); updateLabels(); });
     $('mapSeasonToggle').addEventListener('click', () => setWholeSeason(!wholeSeason));
+    if ($('mapPrintBtn')) $('mapPrintBtn').addEventListener('click', () => {
+      if (!App.state.ready) return;
+      let host = $('printSheet');
+      if (!host) { host = h('div', { id: 'printSheet' }); document.body.append(host); }
+      const clone = svg.cloneNode(true);
+      clone.removeAttribute('id');
+      const world = clone.querySelector('#mapWorld');
+      if (world) { world.removeAttribute('id'); world.removeAttribute('transform'); }
+      const box = beds.size ? bounds([...beds.values()]) : { x0: 0, y0: 0, x1: 400, y1: 300 };
+      const pad = 28;
+      clone.setAttribute('viewBox', `${box.x0 - pad} ${box.y0 - pad} ${Math.max(120, (box.x1 - box.x0) + pad * 2)} ${Math.max(120, (box.y1 - box.y0) + pad * 2)}`);
+      clone.setAttribute('class', 'map-print-svg');
+      const title = `${App.farmName()} — ${wholeSeason ? `Whole ${App.planYear()} season` : UI.dayLong(App.state.date)}`;
+      clear(host);
+      host.append(h('div.wkp.wkp-map',
+        h('h1', title),
+        h('p.wkp-sub', `Printed ${UI.day(new Date())} · Little River Farm Planner`),
+        clone));
+      document.body.classList.add('printing', 'printing-map');
+      const done = () => { document.body.classList.remove('printing', 'printing-map'); root.removeEventListener('afterprint', done); root.removeEventListener('focus', done); };
+      root.addEventListener('afterprint', done);
+      root.addEventListener('focus', done);
+      try { root.print(); } catch (_) { done(); UI.toast('Printing is not available in this view.'); }
+    });
     // What can be done on the map is behind "?" at the end of its tools, as a card of two columns (DESIGN.md, rule 1: the
     // explanation is behind "?"). It stood as a list in the side panel. The tools that carry words of their own are listed under it.
     const tools = document.querySelector('.map-tools');

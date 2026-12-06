@@ -3727,3 +3727,25 @@ body.narrow-full .wk-phone-back { display: inline-flex; align-items: center; min
 .tk-cell.staged, .card-cal-day.staged { background: var(--ink); color: var(--raised) !important; box-shadow: 0 0 0 2px var(--flag); }
 .tk-confirm-btn, .card-cal-confirm { display: block; margin-top: var(--space-8); margin-left: 0; }
 
+/* ── Farm settings modal & Print Map / Print Week upgrades ── */
+.dialog.fs-dlg { width: min(620px, calc(100vw - 32px)); max-height: 88vh; overflow: auto; display: grid; gap: var(--space-16); }
+.fs-sec { display: grid; gap: var(--space-8); padding-top: var(--space-12); border-top: 1px solid var(--line-soft); }
+.fs-sec h3 { font: 700 var(--type-15)/1.2 var(--body); color: var(--ink); }
+.fs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }
+@media (max-width: 600px) { .fs-grid { grid-template-columns: minmax(0, 1fr); } }
+.fs-row-act { display: flex; justify-content: flex-end; }
+.fs-list { display: grid; gap: var(--space-4); font-size: var(--type-13); }
+.fs-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: var(--space-4) var(--space-8); background: var(--surface); border-radius: var(--corner-8); }
+.fs-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.fs-add > input[type="text"] { flex: 1 1 160px; min-width: 0; height: var(--control); border: 1px solid var(--line); border-radius: var(--corner-8); background: var(--surface); padding: 0 var(--space-8); }
+.fs-add > select { height: var(--control); border: 1px solid var(--line); border-radius: var(--corner-8); background: var(--surface); padding: 0 var(--space-8); }
+.fs-mini { display: inline-flex; align-items: center; gap: var(--space-4); font-size: var(--type-13); color: var(--muted); }
+.fs-mini input { width: 58px; height: var(--control); border: 1px solid var(--line); border-radius: var(--corner-8); background: var(--surface); padding: 0 var(--space-4); text-align: right; }
+.wkp-note { display: block; font-style: italic; color: #333; margin-top: 2pt; }
+.wkp-trays { margin: 4pt 0 8pt; padding: 4pt 6pt; border: 0.75pt solid #666; font-size: 9.5pt; }
+.wkp-map .map-print-svg { width: 100%; height: auto; max-height: 82vh; border: 0.75pt solid #888; background: #fff; }
+.tk-info-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-4) var(--space-16); font-size: var(--type-13); margin: var(--space-8) 0; }
+.tk-info-dl dt { color: var(--muted); }
+.tk-info-dl dd { margin: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+
+

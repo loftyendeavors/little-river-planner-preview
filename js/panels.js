@@ -27,6 +27,10 @@
     const used = new Map();
     for (const p of plan.plantings) used.set(p.cropId, (used.get(p.cropId) || 0) + 1);
     const list = plan.settings.cropTypeList || {}, crops = eng.crops();
+    if (lib.scope === 'mine' && !lib.picked && !q && !crops.some(c => isMine(c, used, eng.varietiesOf(c.id), list))) {
+      lib.scope = 'all';
+      for (const b of document.querySelectorAll('[data-lib-scope]')) b.setAttribute('aria-pressed', String(b.dataset.libScope === 'all'));
+    }
     let shown = 0;
     for (const c of crops) {
       const varieties = eng.varietiesOf(c.id), mine = isMine(c, used, varieties, list);
@@ -111,6 +115,7 @@
   /** Turn the library's switch: 'mine', 'all', or 'wait' (To place). */
   function setScope(scope) {
     if (!['mine', 'all', 'wait'].includes(scope)) return;
+    lib.picked = true;
     lib.scope = scope;
     for (const b of document.querySelectorAll('[data-lib-scope]')) b.setAttribute('aria-pressed', String(b.dataset.libScope === scope));
     renderLibrary();

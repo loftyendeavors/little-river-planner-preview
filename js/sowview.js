@@ -295,8 +295,12 @@
         ui.said && ui.said.key === t.key ? h('p.tk-said', { role: 'status', dataset: { hook: 'tasks-said' } }, h('i', { 'aria-hidden': 'true' }), h('b', ui.said.word), ` ${ui.said.text}`) : null),
       h('div.tk-drawer', h('div', shown ? h('div.tk-inner',
         h('input.tk-note', { type: 'text', placeholder: 'Add a note', maxLength: 400, value: noteOf(t), 'aria-label': `Note for ${t.title}, ${l.name}`, dataset: { note: t.key } }),
-        h('div.tk-acts', h('button.tk-soft', { type: 'button', dataset: { act: 'delay', hook: 'tasks-delay' } }, 'Delay…'), h('button.tk-link', { type: 'button', dataset: { act: 'skip' } }, 'Skip this task'),
-          isPhone() ? null : h('button.tk-link.map', { type: 'button', dataset: { act: 'map' } }, 'Show on the map'))) : null)));
+        h('div.tk-acts',
+          h('button.tk-soft', { type: 'button', dataset: { act: 'delay', hook: 'tasks-delay' } }, 'Delay…'),
+          t.sow ? h('button.tk-soft', { type: 'button', dataset: { act: 'actual' } }, 'Actual amount…') : null,
+          membersOf(t).length === 1 && App.failedRange(membersOf(t)[0].p) ? h('button.tk-link', { type: 'button', dataset: { act: 'fail' } }, 'Mark failed…') : null,
+          h('button.tk-link', { type: 'button', dataset: { act: 'skip' } }, 'Skip this task'),
+          isPhone() ? h('button.tk-link.map', { type: 'button', dataset: { act: 'info' } }, 'Bed & seed info') : h('button.tk-link.map', { type: 'button', dataset: { act: 'map' } }, 'Show on the map'))) : null)));
   }
   /** How much a group holds: its tasks, and the trays its sowings fill. */
   /** Figures said in a row, each kept whole: "5 rockwool sheets" never breaks inside itself. */
@@ -1064,6 +1068,9 @@
     if (act === 'tick') { if (t) tick(t, row); }
     else if (act === 'open') { if (t && isOpen(t)) { ui.open = ui.open === t.key ? null : t.key; render(); } }
     else if (act === 'delay') { if (t && isOpen(t)) openPop('delay', t); }
+    else if (act === 'actual') { if (t && isOpen(t)) openActual(t); }
+    else if (act === 'fail') { if (t && isOpen(t)) openFail(t); }
+    else if (act === 'info') { if (t) openInfo(t); }
     else if (act === 'skip') { if (t && isOpen(t)) skipTask(t); }
     else if (act === 'map') { if (t) showOnMap(t.line.members[0]); }
     else if (act === 'fold') {
@@ -1080,7 +1087,7 @@
     else if (act === 'week') viewWeek(plus(ui.week, +el.dataset.by));
     else if (act === 'cal') openPop('go', null, el.id);
     else if (act === 'tab') { ui.tab = el.dataset.half; ui.scope = ui.tab; keepPrefs(); render(); }
-    else if (act === 'print') printWeek(figures(), ui.week);
+    else if (act === 'print') askPrint();
     else if (act === 'all') { try { markAll(JSON.parse(el.dataset.keys), el); } catch (_) { /* a list of keys that cannot be read is left alone */ } }
     else if (act === 'upweek') { viewWeek(el.dataset.week); const top = host => host && host.parentElement && host.parentElement.scrollTo && host.parentElement.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); top($('swWrap')); }
     else if (act === 'more') openPop('more', null, el.id);
@@ -1190,16 +1197,93 @@
   }
   const hint = nodes => { const el = $('tkHint'); if (el) { clear(el); add(el, nodes); } };
 
+  // ── quick field sheets from an expanded task drawer (actual amount sown, fail planting, read-only bed & seed info) ──
+  function openActual(t) {
+    const m = t && t.line && t.line.members && t.line.members[0];
+    if (!m) return;
+    const p = m.p, sow = App.sowingOf(p), today = App.today();
+    const dateIn = h('input', { type: 'date', value: today, max: today });
+    const qtyIn = h('input', { type: 'number', min: 0, step: sow && sow.unit === 'g' ? '0.1' : '1', value: sow && sow.estimate ? String(sow.estimate) : '' });
+    const unit = (sow && sow.unit) || 'seeds';
+    const dlg = h('dialog.dialog.tk-sheet', { oncancel: e => { e.preventDefault(); dlg.close(); dlg.remove(); } },
+      h('h2', `Record actual sown — ${t.line.name}`),
+      h('p', `Planned: ${sow && sow.estimate ? amountText(sow.estimate, unit) : detail(t)}.`),
+      h('label.fld', h('span', 'Date sown'), dateIn),
+      h('label.fld', h('span', `Actual quantity (${unit})`), qtyIn),
+      h('div.dialog-actions',
+        h('button.btn', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Cancel'),
+        h('button.btn.primary', { type: 'button', onclick: () => {
+          const done = App.recordSowing(p.id, { date: dateIn.value || today, quantity: qtyIn.value });
+          dlg.close(); dlg.remove();
+          if (done) { ui.open = null; UI.toast(`Recorded ${t.line.name} sown on ${shortDay(dateIn.value || today)}.`, { label: 'Undo', run: App.undo }); render(); }
+        } }, 'Record sowing')));
+    document.body.append(dlg); dlg.showModal();
+  }
+  function openFail(t) {
+    const mem = membersOf(t)[0];
+    if (!mem) return;
+    const p = mem.p, range = App.failedRange(p);
+    if (!range) return;
+    const says = h('p.help');
+    const dateIn = h('input', { type: 'date', value: range.hi, min: range.lo, max: range.hi, oninput: e => { says.textContent = root.LRFPanels.failSays(p, e.target.value); } });
+    says.textContent = root.LRFPanels.failSays(p, dateIn.value);
+    const dlg = h('dialog.dialog.tk-sheet', { oncancel: e => { e.preventDefault(); dlg.close(); dlg.remove(); } },
+      h('h2', `Mark failed — ${t.line.name}`),
+      h('label.fld', h('span', 'Failed on'), dateIn),
+      says,
+      h('div.dialog-actions',
+        h('button.btn', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Cancel'),
+        h('button.btn.danger', { type: 'button', onclick: () => {
+          const done = App.markFailed(p.id, dateIn.value);
+          dlg.close(); dlg.remove();
+          if (done) { ui.open = null; UI.toast(`${t.line.name} marked failed.`, { label: 'Undo', run: App.undo }); render(); }
+        } }, 'Mark as failed')));
+    document.body.append(dlg); dlg.showModal();
+  }
+  function openInfo(t) {
+    const mem = membersOf(t)[0], eng = App.state.engine;
+    if (!mem) return;
+    const p = mem.p, r = eng.calc(p), bed = eng.bedOf(p.bedId), g = bed && eng.gardenOf(bed), v = p.varietyId ? eng.variety(p.varietyId) : null;
+    const stock = App.stockNow(), sr = v && stock && stock.byV ? stock.byV.get(v.id) : null;
+    const rows = [
+      ['Crop', r.c.name + (v ? ` · ${v.name}` : '')],
+      ['Location', bed ? `${g ? g.name + ' · ' : ''}${App.bedLabel(bed)}` : '—'],
+      ['Bed size', bed && !eng.isTower(bed) && !eng.isRack(bed) ? `${num(p.ft || eng.capOf(bed), 1)} ft · ${num(r.rows)} row${r.rows === 1 ? '' : 's'} · ${num(r.inRow, 1)}" in-row` : `${num(r.plants)} plants`],
+      ['Schedule', [r.sow && r.sow < r.field ? `Sow ${day(r.sow)}` : null, `In ground ${day(r.field)}`, r.first ? `First harvest ${day(r.first)}` : null].filter(Boolean).join(' · ')],
+      v && v.supplier ? ['Supplier', [v.supplier, v.sku].filter(Boolean).join(' · ')] : null,
+      sr ? ['Seed on hand', `${num(sr.onHand, sr.unit === 'g' ? 1 : 0)} ${sr.unit}${sr.short > 0 ? ` (${num(sr.short, sr.unit === 'g' ? 1 : 0)} short)` : ''}`] : null,
+      noteOf(t) ? ['Task note', noteOf(t)] : null
+    ].filter(Boolean);
+    const dlg = h('dialog.dialog.tk-sheet', { oncancel: e => { e.preventDefault(); dlg.close(); dlg.remove(); } },
+      h('h2', t.title),
+      h('dl.tk-info-dl', rows.flatMap(([k, val]) => [h('dt', k), h('dd', val)])),
+      h('div.dialog-actions', h('button.btn.primary', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Done')));
+    document.body.append(dlg); dlg.showModal();
+  }
+
   // ── the printed sheet: the week as a list to carry and tick by hand ──
   const framed = (() => { try { return root.self !== root.top; } catch (_) { return true; } })();
+  function lineNote(l) {
+    const notes = (l.members || []).map(m => {
+      const k = m.s ? m.s.kind : l.kind;
+      return (m.p && m.p.tasks && m.p.tasks[k] && m.p.tasks[k].note) || '';
+    }).filter(Boolean);
+    return [...new Set(notes)].join(' · ');
+  }
   function sheetRows(title, lines, cells) {
     if (!lines.length) return null;
-    return [h('tr.wkp-head', h('th', { colSpan: 6 }, title)), lines.map(l => { const c = cells(l), over = l.state === 'done'; return h('tr', h('td.wkp-box', over ? '☑' : '☐'), h('td.wkp-day', c[0]), h('td', h('b', l.name), l.sub ? h('span', ` ${l.sub}`) : null), h('td', c[1]), h('td', c[2]), h('td.wkp-done', over && l.doneOn ? day(d(l.doneOn)) : '')); })];
+    return [h('tr.wkp-head', h('th', { colSpan: 6 }, title)), lines.map(l => {
+      const c = cells(l), over = l.state === 'done', n = lineNote(l);
+      return h('tr', h('td.wkp-box', over ? '☑' : '☐'), h('td.wkp-day', c[0]),
+        h('td', h('b', l.name), l.sub ? h('span', ` ${l.sub}`) : null, n ? h('span.wkp-note', `Note: ${n}`) : null),
+        h('td', c[1]), h('td', c[2]), h('td.wkp-done', over && l.doneOn ? day(d(l.doneOn)) : ''));
+    })];
   }
-  function sheetTable(sow, other, withWeek) {
+  function sheetTable(sow, other, withWeek, halfOnly = 'all') {
     const when = l => { const x = d(l.date); return withWeek ? `${day(x)}` : `${UI.DAYS[x.getDay()]} ${x.getDate()}`; };
     const body = [];
     for (const [id, title, , kinds, jobKinds] of GROUPS) {
+      if (halfOnly !== 'all' && halfOnly !== id) continue;
       const rows = [
         ...KINDS.filter(k => kinds.includes(k[0])).map(([kind, name]) => sheetRows(kind === 'direct' ? 'Sow in the ground' : `Sow: ${name.toLowerCase()}`, sow.filter(l => l.kind === kind), l => [when(l), [howText(l), howNote(l), l.amount ? amountText(l.state === 'done' ? l.amount : l.estimate, l.unit) : ''].filter(Boolean).join(' · '), whereText(l)])),
         ...JOBS.filter(k => jobKinds.includes(k[0])).map(([job, name]) => sheetRows(name, other.filter(l => l.section === job && !l.passed), l => [when(l), jobHow(l).filter(Boolean).join(' · '), jobWhere(l)]))].filter(Boolean);
@@ -1210,26 +1294,52 @@
     return body.length ? h('table', h('thead', h('tr', h('th'), h('th', withWeek ? 'Planned' : 'Day'), h('th', 'What'), h('th', 'How much'), h('th', 'Where, or for'), h('th', 'Done on'))), h('tbody', body)) : null;
   }
   /** The week as a sheet of paper: every job with a box to tick and a place to write the day it was done. */
-  function sheet(fig, now, span = 1) {
+  function sheet(fig, now, span = 1, opts = {}) {
+    const halfOnly = opts.half || 'all', includeDone = opts.includeDone !== false;
     const until = E.d2s(E.addDays(d(now), 7 * span - 1)), inSpan = l => l.week >= now && l.week <= until;
-    const sown = fig.list.filter(l => !l.skipped), all = jobs().filter(l => !l.skipped), week = sown.filter(inSpan), weekJobs = all.filter(inSpan), earlier = sown.filter(l => l.week < now && l.state !== 'done'), earlierJobs = all.filter(l => l.week < now && l.state !== 'done');
-    const last = d(until), half = '', from = UI.dayLong(d(now)).replace(/^\w+ /, '');
-    return h('div.wkp', { dataset: { scope: 'all' } },
-      h('h1', span === 1 ? `${half}${half ? 'week' : 'Week'} of ${from}` : `${half}${num(span)} weeks from ${from}`), h('p.wkp-sub', `Monday ${day(d(now))} to Sunday ${day(last)} · ${plural(week.length + weekJobs.filter(l => !l.passed).length, 'task')} · printed ${day(new Date())}`),
-      sheetTable(week, weekJobs, span > 1) || h('p', span === 1 ? 'Nothing is planned for this week.' : 'Nothing is planned for these weeks.'),
+    const keepDone = l => includeDone || l.state !== 'done';
+    const sown = fig.list.filter(l => !l.skipped && keepDone(l)), all = jobs().filter(l => !l.skipped && keepDone(l));
+    const week = sown.filter(inSpan), weekJobs = all.filter(inSpan), earlier = sown.filter(l => l.week < now && l.state !== 'done'), earlierJobs = all.filter(l => l.week < now && l.state !== 'done');
+    const last = d(until), halfLabel = halfOnly === 'nursery' ? 'Nursery — ' : halfOnly === 'field' ? 'Field — ' : '', from = UI.dayLong(d(now)).replace(/^\w+ /, '');
+    const openRows = tasks('nursery').filter(t => isOpen(t) && t.due >= now && t.due <= until);
+    const fill = halfOnly !== 'field' ? fillFigures(openRows) : null;
+    const wf = App.state.plan.lrfNext?.waterFeed, dueTanks = halfOnly !== 'nursery' && root.LRFWaterView && root.LRFWaterView.on() && wf
+      ? root.LRFWaterFeed.values(wf.tanks).filter(t => root.LRFWaterFeed.reminder(wf, t.id)) : [];
+    return h('div.wkp', { dataset: { scope: halfOnly } },
+      h('h1', span === 1 ? `${halfLabel}Week of ${from}` : `${halfLabel}${num(span)} weeks from ${from}`),
+      h('p.wkp-sub', `${App.farmName()} · Monday ${day(d(now))} to Sunday ${day(last)} · printed ${day(new Date())}`),
+      fill ? h('div.wkp-trays', h('b', 'Trays to fill: '), [fill.trays ? plural(fill.trays, 'tray') : '', fill.sheets ? plural(fill.sheets, 'rockwool sheet') : '', fill.mix > 0 ? `${num(fill.mix, fill.mix < 10 ? 1 : 0)} cu ft mix` : ''].filter(Boolean).join(' · '),
+        fill.sizes.length ? ' — ' + fill.sizes.map(([label, n]) => `${num(n)} × ${label}`).join(', ') : '') : null,
+      dueTanks.length ? h('div.wkp-trays', h('b', 'Feed tank refills due: '), dueTanks.map(t => `${t.name} (${num(t.gallons, 1)} gal)`).join(' · ')) : null,
+      sheetTable(week, weekJobs, span > 1, halfOnly) || h('p', span === 1 ? 'Nothing is planned for this week.' : 'Nothing is planned for these weeks.'),
       // what is late is printed with this week, where it is listed: a task is late by today's date, whatever week is looked at
-      now === T.monday(App.today()) && earlier.length + earlierJobs.length ? [h('h2', 'Not recorded from earlier weeks'), sheetTable(earlier, earlierJobs, true)] : null,
+      now === T.monday(App.today()) && earlier.length + earlierJobs.length ? [h('h2', 'Not recorded from earlier weeks'), sheetTable(earlier, earlierJobs, true, halfOnly)] : null,
       h('p.wkp-foot', 'Tick what was done and write the day. Enter it in the planner afterwards: a task done late moves what comes after it.'));
   }
-  function printWeek(fig, now, span = 1) {
+  function printWeek(fig, now, span = 1, opts = {}) {
     let host = $('printSheet');
     if (!host) { host = h('div', { id: 'printSheet' }); document.body.append(host); }
-    clear(host); host.append(sheet(fig, now, span));
+    clear(host); host.append(sheet(fig, now, span, opts));
     document.body.classList.add('printing');
-    const done = () => { document.body.classList.remove('printing'); root.removeEventListener('afterprint', done); };
+    const done = () => { document.body.classList.remove('printing'); root.removeEventListener('afterprint', done); root.removeEventListener('focus', done); };
     root.addEventListener('afterprint', done);
-    try { root.print(); } catch (_) { UI.toast('Printing is not available in this view.'); }
-    setTimeout(done, 1500);
+    root.addEventListener('focus', done);
+    try { root.print(); } catch (_) { done(); UI.toast('Printing is not available in this view.'); }
+  }
+  function askPrint() {
+    let chosen = 'all';
+    const doneBox = h('input', { type: 'checkbox', checked: true });
+    const dlg = h('dialog.dialog.tk-sheet', { oncancel: e => { e.preventDefault(); dlg.close(); dlg.remove(); } },
+      h('h2', 'Print the week'),
+      h('p', 'Choose which clipboard sheet to print. Notes, trays to fill, and due tank refills are included.'),
+      h('div.seg', { role: 'group', 'aria-label': 'Which tasks to print' },
+        [['all', 'All tasks'], ['nursery', 'Nursery only'], ['field', 'Field only']].map(([id, label]) =>
+          h('button', { type: 'button', 'aria-pressed': String(id === chosen), onclick: e => { chosen = id; for (const b of e.currentTarget.parentElement.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }, label))),
+      h('label.ah-check', doneBox, h('span', 'Include tasks already marked done')),
+      h('div.dialog-actions',
+        h('button.btn', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Cancel'),
+        h('button.btn.primary', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); printWeek(figures(), ui.week, 1, { half: chosen, includeDone: doneBox.checked }); } }, 'Print')));
+    document.body.append(dlg); dlg.showModal();
   }
 
   // ── a phone: the week is the whole page ──

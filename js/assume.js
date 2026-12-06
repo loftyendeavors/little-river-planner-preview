@@ -552,6 +552,10 @@
       const env = eng.envOf(eng.bedOf(p.bedId));
       if (env) { const m = where.get(p.cropId) || new Map(); bump(m, env); where.set(p.cropId, m); if (p.varietyId) { const mv = whereV.get(p.varietyId) || new Map(); bump(mv, env); whereV.set(p.varietyId, mv); } }
     }
+    if (ui.scope === 'mine' && !ui.scopePicked && !q && !eng.crops().some(c => root.LRFPanels.isMine(c, used, eng.varietiesOf(c.id), list))) {
+      ui.scope = 'all';
+      for (const b of document.querySelectorAll('[data-as-scope]')) b.setAttribute('aria-pressed', String(b.dataset.asScope === 'all'));
+    }
     places(); auditNote(); chrome(); countLine(plan);
     if (ui.mode === 'start') {
       // Starting and nursery (N1): one crop at a time, drawn by js/startcard.js; its line of figures is its own
@@ -647,7 +651,7 @@
     sheets();
     $('asSearch').addEventListener('input', e => { ui.query = e.target.value; render(); });
     for (const button of document.querySelectorAll('[data-as-scope]')) {
-      button.addEventListener('click', () => { ui.scope = button.dataset.asScope; for (const b of document.querySelectorAll('[data-as-scope]')) b.setAttribute('aria-pressed', String(b === button)); render(); });
+      button.addEventListener('click', () => { ui.scopePicked = true; ui.scope = button.dataset.asScope; for (const b of document.querySelectorAll('[data-as-scope]')) b.setAttribute('aria-pressed', String(b === button)); render(); });
     }
     for (const button of document.querySelectorAll('[data-as-mode]')) button.addEventListener('click', () => { ui.mode = button.dataset.asMode; render(); });
     const kept = wayKept();
