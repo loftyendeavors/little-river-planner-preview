@@ -246,6 +246,10 @@
       settlePart(bed.id),
       lifeBar(p, r),
       h('p.card-sums', { dataset: { hook: 'card-sums' } }, comesTo(p, r)),
+      (() => {
+        const alerts = e.warnings(p, r).filter(w => ['rotation', 'frost', 'season', 'closed'].includes(w.k));
+        return alerts.length ? h('ul.card-warns', { 'aria-label': 'Agronomic warnings' }, alerts.map(w => h('li', { dataset: { kind: w.k } }, h('b', w.k === 'rotation' ? 'Rotation' : w.k === 'frost' ? 'Frost' : w.k === 'season' ? 'Summer gap' : 'Garden closed'), ' · ', w.t))) : null;
+      })(),
       h('div.card-boxes', box(dateLabel, date), box('Variety', variety)),
       P.linesBox(e, p, LINES_BOX),   // H0: always shown on a planting in a soil bed; its Rows box is in Share of the bed, folded
       h('div.card-use', h('label.card-tick', sale, h('span', 'Grown for sale')),

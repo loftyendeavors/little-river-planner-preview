@@ -371,11 +371,18 @@
     const eng = App.state.engine, plan = App.state.plan, c = crop || {}, own = crop ? (plan.crops || []).find(x => x.id === crop.id) || null : null;
     const n = crop ? plan.plantings.filter(p => p.cropId === crop.id).length : 0;
     const d = inPanel || openDialog(crop ? crop.name : 'Add a crop', crop ? `${n ? `In ${n} planting${n === 1 ? '' : 's'}. ` : ''}Days to harvest are set on the Assumptions list, per growing condition.` : 'Give it its real numbers here, and its days to harvest on the Assumptions list.');
+    const frostChk = h('input', { type: 'checkbox', name: 'frostTender', checked: !!c.frostTender });
+    const perChk = h('input', { type: 'checkbox', name: 'perennial', checked: !!c.perennial });
     const form = h('form.sd-review', { novalidate: true, onsubmit: e => { e.preventDefault(); save(); } },
       h('div.sd-grid', fld('Crop name', inp('name', c.name, { maxLength: 160, required: true })), fld('Plant family', inp('family', c.family, { maxLength: 160 })),
         fld('How it is planted', sel('method', [['TP', 'Transplanted'], ['DS', 'Direct sown']], c.method || 'TP')),
         fld('Planted from', sel('plantingMaterial', [['seed', 'Seed'], ['plant', 'Bought-in plants'], ['bulb', 'Bulbs'], ['clove', 'Cloves'], ['piece', 'Seed pieces']], c.plantingMaterial || (c.material === 'bulb' ? 'bulb' : 'seed'))),
+        fld('Field season', sel('fieldSeason', [['', 'All season'], ['cool', 'Cool (spring & fall)'], ['warm', 'Warm (frost-free)']], c.fieldSeason || '')),
+        fld('Yield counted per', sel('yBasis', [['ft', 'Bed-foot'], ['plant', 'Plant']], c.yBasis || 'ft')),
         CROP_NUMBERS.map(([key, label, lo, hi, whole]) => fld(label, numIn(key, c[key] == null ? '' : c[key], { min: lo, max: hi, step: whole ? 1 : 'any', ...(key === 'tapeLines' ? { dataset: { hook: 'seeds-crop-lines' } } : {}) }), key === 'rowsPerBed' ? 'Empty: as many as the bed width takes' : key === 'tapeLines' ? 'Used on days when no planting in the bed has lines set of its own; of several, the one in the ground first' : key === 'germ' ? 'Empty uses the plan’s' : null))),
+      h('div.sd-checks',
+        h('label.sd-check', frostChk, h('span', 'Frost-tender (killed by first fall frost)')),
+        h('label.sd-check', perChk, h('span', 'Perennial (stays in the bed across seasons)'))),
       crop ? h('p.dlg-hint', { dataset: { hook: 'seeds-crop-start' } }, 'How it is started (tray, seeds a cell, germination, days from sowing to planting): ', h('button.link', { type: 'button', onclick: () => { d.close(); toStart(crop.id); } }, 'Starting and nursery'), '.') : null,
       actions(h('span.grow'), button(inPanel ? 'Revert' : 'Cancel', () => d.close()), h('button.btn.primary', { type: 'submit' }, crop ? 'Save' : 'Add the crop')));
     d.body.append(form);
@@ -385,7 +392,8 @@
         const name = (val(form, 'name') || '').trim();
         if (!name || name.length > 160) throw new Error('Name the crop, using up to 160 characters.');
         if (eng.crops().some(x => x.id !== c.id && SL.norm(x.name) === SL.norm(name))) throw new Error('A crop with that name already exists.');
-        const typed = { name, family: (val(form, 'family') || '').trim(), method: val(form, 'method'), plantingMaterial: val(form, 'plantingMaterial') };
+        const typed = { name, family: (val(form, 'family') || '').trim(), method: val(form, 'method'), plantingMaterial: val(form, 'plantingMaterial'),
+          fieldSeason: val(form, 'fieldSeason') || null, yBasis: val(form, 'yBasis') || 'ft', frostTender: frostChk.checked, perennial: perChk.checked };
         for (const [key, label, lo, hi, whole] of CROP_NUMBERS) {
           const raw = (val(form, key) || '').trim();
           if (raw === '') { typed[key] = null; continue; }
@@ -395,6 +403,10 @@
         }
         if (!crop) {
           const fresh = SL.newCrop({ name, family: typed.family, method: typed.method, material: typed.plantingMaterial }, 'c_' + App.uid());
+          fresh.frostTender = typed.frostTender;
+          fresh.perennial = typed.perennial;
+          if (typed.fieldSeason) fresh.fieldSeason = typed.fieldSeason;
+          if (typed.yBasis) fresh.yBasis = typed.yBasis;
           for (const [key] of CROP_NUMBERS) if (typed[key] != null) fresh[key] = typed[key];
           if (await App.revise(`Add the crop ${name}`, [{ kind: 'crop', before: null, after: fresh }, cropListOp(fresh.id)])) { ui.sel = { type: 'crop', id: fresh.id }; ui.tab = 'crops'; d.close(); schedule(); }
           return;
@@ -403,8 +415,10 @@
         const after = { ...(own || { id: crop.id }) };
         let changes = 0;
         for (const [key, value] of Object.entries(typed)) {
-          const was = key === 'plantingMaterial' ? crop.plantingMaterial || (crop.material === 'bulb' ? 'bulb' : 'seed') : crop[key];
-          if (value === null) { if (was != null && was !== '' && ['rowsPerBed', 'germ', 'tapeLines'].includes(key)) { after[key] = null; changes++; } continue; }
+          const was = key === 'plantingMaterial' ? crop.plantingMaterial || (crop.material === 'bulb' ? 'bulb' : 'seed')
+            : key === 'frostTender' || key === 'perennial' ? !!crop[key]
+            : key === 'yBasis' ? crop.yBasis || 'ft' : crop[key];
+          if (value === null) { if (was != null && was !== '' && ['rowsPerBed', 'germ', 'tapeLines', 'fieldSeason'].includes(key)) { after[key] = null; changes++; } continue; }
           if (value === was || (value === '' && was == null)) continue;
           after[key] = value; changes++;
         }

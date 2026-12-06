@@ -160,16 +160,47 @@
       inputs[f.key] = input; notes[f.key] = h('small.fd-was');
       return h('div.fd-row', { dataset: { key: f.key, changed: 'false' } }, h('label', { for: 'fd-' + f.key }, f.label), h('span.fd-set', input, notes[f.key]), h('p.fd-does', f.does));
     };
+    const origTunnelFrost = !!(App.state.plan.settings && App.state.plan.settings.tunnelWindowFrost);
+    const tunnelFrostBox = h('input', { type: 'checkbox', id: 'fdTunnelFrost', checked: origTunnelFrost });
+    const tunnelFrostNote = h('small.fd-fine');
+    const previewTunnelFrost = () => {
+      const nextOn = tunnelFrostBox.checked;
+      if (nextOn === origTunnelFrost) { tunnelFrostNote.textContent = ''; return; }
+      const testPlan = { ...App.state.plan, settings: { ...App.state.plan.settings, tunnelWindowFrost: nextOn } };
+      const beforeEng = App.state.engine, afterEng = E.create(testPlan, root.LRFLib, { sowing: false });
+      let moved = 0;
+      for (const p of testPlan.plantings) {
+        const a = beforeEng.calc(p), b = afterEng.calc(p);
+        if (a && b && (+a.last !== +b.last)) moved++;
+      }
+      tunnelFrostNote.textContent = moved ? `Would move harvest end on ${plural(moved, 'unheated tunnel planting')}.` : 'Moves no plantings in this plan.';
+    };
+    tunnelFrostBox.addEventListener('change', () => { previewTunnelFrost(); apply.disabled = !!(FD.preview(App.state.engine, draft).errors.length) || (!FD.KEYS.some(k => draft[k] !== start.dates[k]) && tunnelFrostBox.checked === origTunnelFrost); });
     const el = h('dialog.dialog.bk.fd', { id: 'seasonDlg', oncancel: e => { e.preventDefault(); close(); } },
       h('button.icon-btn.close', { type: 'button', id: 'fdClose', 'aria-label': 'Close', title: 'Close. Nothing is changed.', onclick: () => close() }, '×'),
       h('h2', `The season’s dates, ${year}`),
       h('p.dlg-lead', 'Five days of the year the plan is worked out from. Change one and what it does to the plan is shown below. Nothing changes until you press Apply.'),
       Object.entries(FD.GROUPS).map(([group, title]) => h('section.fd-group', { dataset: { group } }, h('h3', title), FD.FIELDS.filter(f => f.group === group).map(row))),
       h('p.fd-fine.fd-cover', 'A tunnel that still freezes counts the frost dates with its own days of protection added. A crop with a field day of its own keeps it.'),
+      h('section.fd-group', h('h3', 'Northeast high-tunnel option'),
+        h('label.sd-check', tunnelFrostBox, h('span', 'Cut off fixed-window frost-tender crops at each unheated tunnel’s fall frost date (opt-in)')),
+        tunnelFrostNote),
       sum,
       h('div.dialog-actions', reset, h('span.grow'), h('button.btn', { type: 'button', id: 'fdCancel', onclick: () => close() }, 'Cancel'), apply));
-    reset.addEventListener('click', () => { for (const key of FD.KEYS) { draft[key] = start.dates[key]; inputs[key].value = `${year}-${draft[key]}`; } draw(); });
-    apply.addEventListener('click', () => { if (apply.disabled) return; if (App.setFarmDates(draft)) close(); else draw(); });
+    reset.addEventListener('click', () => { for (const key of FD.KEYS) { draft[key] = start.dates[key]; inputs[key].value = `${year}-${draft[key]}`; } tunnelFrostBox.checked = origTunnelFrost; previewTunnelFrost(); draw(); });
+    apply.addEventListener('click', () => {
+      if (apply.disabled) return;
+      const datesChanged = FD.KEYS.some(k => draft[k] !== start.dates[k]);
+      const tfChanged = tunnelFrostBox.checked !== origTunnelFrost;
+      if (datesChanged && !App.setFarmDates(draft)) { draw(); return; }
+      if (tfChanged) {
+        const st = App.state.plan.settings || {};
+        App.commit(tunnelFrostBox.checked ? 'Enable unheated tunnel fall frost cutoff' : 'Disable unheated tunnel fall frost cutoff',
+          [{ kind: 'settings', before: st, after: { ...st, tunnelWindowFrost: tunnelFrostBox.checked } }], { unchecked: true });
+        UI.toast(tunnelFrostBox.checked ? 'Unheated tunnel fall frost cutoff turned on.' : 'Unheated tunnel fall frost cutoff turned off.', { label: 'Undo', run: App.undo });
+      }
+      close();
+    });
     win = { el, close, draw, draft };
     document.body.append(el); el.showModal(); draw();
   }

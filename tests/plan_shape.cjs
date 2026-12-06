@@ -888,6 +888,7 @@
     'settings.timing': 'text',
     'settings.towerNut': 'number',
     'settings.trayCost': 'number',
+    'settings.tunnelWindowFrost': 'bool',
     'settings.turnover': 'number',
     'settings.weeklyOverplanting': 'object whole',
     'settings.weeklyOverplanting.v': 'number',

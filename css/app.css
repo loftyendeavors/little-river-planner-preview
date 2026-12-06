@@ -3748,4 +3748,15 @@ body.narrow-full .wk-phone-back { display: inline-flex; align-items: center; min
 .tk-info-dl dt { color: var(--muted); }
 .tk-info-dl dd { margin: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 
+/* ── Agronomic warnings on Planting cards & Family lens rotation clashes ── */
+.card-warns { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.card-warns li { padding: var(--space-8) var(--space-12); border-radius: var(--corner-8); background: var(--warn-soft); border-left: 3px solid var(--warn); font-size: var(--type-13); color: var(--ink); line-height: 1.35; }
+.card-warns li[data-kind="rotation"] { background: color-mix(in srgb, var(--flag) 10%, var(--surface)); border-left-color: var(--flag-deep); }
+.card-warns li[data-kind="closed"] { background: var(--bad-soft); border-left-color: var(--bad); }
+.card-warns li b { font-weight: 700; color: var(--ink); }
+.bed.lens-family .lens-fig { fill: #fff; paint-order: stroke; stroke: rgba(19, 36, 28, 0.72); stroke-width: calc(var(--lens-size, 10px) * 0.28); }
+.bed.lens-rot-clash .bed-edge { stroke: var(--flag-deep) !important; stroke-width: 2.5px !important; stroke-dasharray: 5 3; }
+.sd-checks { display: grid; gap: var(--space-4); margin-top: var(--space-4); }
+
+
 

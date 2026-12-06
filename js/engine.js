@@ -649,10 +649,12 @@
       ends.sort((a, b) => a[0] - b[0]);
       return { date: ends[0][0], by: ends[0][1], frost: frost && openGround(g) ? frost : null, close: win.close || null };
     }
-    /** The day the first fall frost ends a frost-tender crop's harvest in open ground, for a planting set out on `field`; null elsewhere. */
+    /** The day the first fall frost ends a frost-tender crop's harvest in open ground (or in unheated tunnels when opted in), for a planting set out on `field`; null elsewhere. */
     function frostEnd(c, b, field) {
       const g = gardenOf(b);
-      return c && c.frostTender && b && !isRack(b) && openGround(g) ? addDays(frostDates(field.getFullYear()).first, finite(g.frostOffset)) : null;
+      if (!c || !c.frostTender || !b || isRack(b) || !g || !g.frost) return null;
+      const underTunnel = settings.tunnelWindowFrost === true && !openGround(g) && g.type === 'tunnel';
+      return (openGround(g) || underTunnel) ? addDays(frostDates(field.getFullYear()).first, finite(g.frostOffset)) : null;
     }
 
     // A perennial or established stand shares one identity across season records.
@@ -1174,8 +1176,11 @@
       }
       const prev = plantingsIn(p.bedId).filter(q => q.id !== p.id).map(q => ({ q, x: calc(q) })).filter(x => x.x && x.x.field < r.field).sort((a, b) => b.x.field - a.x.field)[0];
       const years = settings.rotationYears || 3;
-      if (prev && !r.tw && !r.rack && !r.ct && prev.x.c.family === r.c.family && prev.x.c.id !== r.c.id && prev.x.c.family !== 'Cover crop' && dayDiff(r.field, prev.x.field) < 365 * years) {
+      if (prev && !r.tw && !r.rack && !r.ct && r.c.family && prev.x.c.family === r.c.family && prev.x.c.family !== 'Cover crop' && dayDiff(r.field, prev.x.field) < 365 * years) {
         out.push({ k: 'rotation', t: `${r.c.family} follows ${prev.x.c.name} (${d2s(prev.x.field)}) in this bed within ${years} years.` });
+      } else if (!r.tw && !r.rack && !r.ct && r.c.family && r.c.family !== 'Cover crop' && S.lrfNext && S.lrfNext.rotationHistory && Array.isArray(S.lrfNext.rotationHistory[p.bedId])) {
+        const hit = S.lrfNext.rotationHistory[p.bedId].find(h => h && h.family === r.c.family && year - h.year > 0 && year - h.year < years);
+        if (hit) out.push({ k: 'rotation', t: `${r.c.family} grew here in ${hit.year} (${hit.crop || hit.family}), within ${years}-year rotation.` });
       }
       if (!r.tw) {
         const room = roomFor(r.b, occupancyFrom(p, r), occupancyThrough(p, r), p.id, null, 0), u = capUnit(r.b);

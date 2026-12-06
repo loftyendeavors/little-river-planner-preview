@@ -901,6 +901,10 @@
         // what takes the planting out of its bed is in "⋯" at the head, as on its card (L3)
         h('button.icon-btn.insp-more', { type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', title: 'More', dataset: { hook: 'panel-more' }, onclick: e => root.LRFCard.menu(plantingMore(p, bed, r), e.currentTarget) }, '⋯'),
         h('button.icon-btn.close', { type: 'button', 'aria-label': 'Close', onclick: () => App.select(null) }, '×')),
+      (() => {
+        const alerts = eng.warnings(p, r).filter(w => ['rotation', 'frost', 'season', 'closed'].includes(w.k));
+        return alerts.length ? h('section.insp-section', h('ul.card-warns', { 'aria-label': 'Agronomic warnings' }, alerts.map(w => h('li', { dataset: { kind: w.k } }, h('b', w.k === 'rotation' ? 'Rotation' : w.k === 'frost' ? 'Frost' : w.k === 'season' ? 'Summer gap' : 'Garden closed'), ' · ', w.t)))) : null;
+      })(),
       // the schedule and what it is expected to give come first, the boxes after (L3; the card's order)
       h('section.insp-section', { dataset: { hook: 'panel-schedule' } },
         h('h3', 'Schedule'),

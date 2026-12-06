@@ -22,7 +22,19 @@
   const { h, s, clear, num, day } = UI;
   const $ = id => document.getElementById(id);
   const KEY = 'lrf.map.lens';
-  const LENSES = [['crop', 'Crop'], ['revenue', 'Revenue'], ['use', 'In use'], ['for', 'Grown for']];
+  const LENSES = [['crop', 'Crop'], ['family', 'Family'], ['revenue', 'Revenue'], ['use', 'In use'], ['for', 'Grown for']];
+  const FAM_PAL = {
+    Solanaceae: '#d44c3e', Brassicaceae: '#2e8b57', Cucurbitaceae: '#d98a1c', Asteraceae: '#5d9e3e',
+    Alliaceae: '#7b5aa6', Amaryllidaceae: '#7b5aa6', Apiaceae: '#e0702b', Fabaceae: '#3a7ca5',
+    Amaranthaceae: '#b83b6e', Lamiaceae: '#2d8a8a', Poaceae: '#8a8c2a', 'Cover crop': '#7a8a7e'
+  };
+  function famColor(fam) {
+    if (!fam) return 'var(--lens-empty)';
+    if (FAM_PAL[fam]) return FAM_PAL[fam];
+    let h0 = 0; for (let i = 0; i < fam.length; i++) h0 = (h0 * 31 + fam.charCodeAt(i)) % 360;
+    return `hsl(${h0} 46% 48%)`;
+  }
+  const famShort = fam => !fam ? '' : fam.length > 9 ? fam.slice(0, 8) + '.' : fam;
   const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const STEPS = 5;   // a scale in five steps above nothing: a step can be told from its neighbour over the photo and on the plates
 
@@ -80,8 +92,11 @@
       for (let d = new Date(season.from), i = 0; i < season.days; i++, d = E.addDays(d, 1)) if (eng.cropsAt(b.id, d).length) held++;
       // a planting for sale that earns nothing: no price set for its crop (the forecast counts it at $0), or nothing to pick (a cover crop)
       const unpriced = [...new Set(own.filter(x => !x.personal && !(x.price > 0)).map(x => (eng.crop(x.p.cropId) || {}).name).filter(Boolean))];
+      const bedPs = eng.plantingsIn(b.id).map(p => ({ p, r: eng.calc(p) })).filter(x => x.r);
+      const families = [...new Set(bedPs.map(x => x.r.c.family).filter(Boolean))];
+      const rotWarns = bedPs.flatMap(x => eng.warnings(x.p, x.r).filter(w => w.k === 'rotation'));
       spaces.set(b.id, { bed: b, soil, cap, revenue, per: cap > 0 ? revenue / cap : 0, held, free: season.days - held, share: held / season.days, use, unpriced,
-        planted: eng.plantingsIn(b.id).some(p => eng.calc(p)), entries: own,
+        planted: bedPs.length > 0, entries: own, families, family: families[0] || '', rotClash: rotWarns.length > 0, rotMsg: rotWarns[0] ? rotWarns[0].t : '',
         ...grownFor(eng, b, use) });
     }
     const list = [...spaces.values()], onMap = list.reduce((n, x) => n + x.revenue, 0);
@@ -102,7 +117,8 @@
         // whom the ground is grown for this month: the crops standing on the 15th, each by its own word (a spring crop for the house
         // and a fall crop for sale make the space both over the season, and one or the other in a month)
         const house = status.crops.filter(r => F.useOf(eng, r.planting).personal).length, grown = !here ? null : house && house < status.crops.length ? 'both' : house ? 'personal' : 'sale';
-        spaces.set(id, { status, here, grown, revenue: earned, per: x.cap > 0 ? earned / x.cap : 0 });
+        const fam = here ? (status.crops[0].c && status.crops[0].c.family) || '' : '';
+        spaces.set(id, { status, here, grown, family: fam, revenue: earned, per: x.cap > 0 ? earned / x.cap : 0 });
         revenue += earned;
         if (here) { planted++; if (grown !== 'sale') personal++; if (grown !== 'personal') sale++; }
       }
@@ -119,6 +135,12 @@
     const fig = figures(eng), x = fig.spaces.get(b.id);
     if (!x) return null;
     const scaleTop = month ? months(fig).top : fig.top, top = x.soil ? scaleTop.ft : scaleTop.place, unit = x.soil ? 'ft' : placeWord(eng, b);
+    if (which === 'family') {
+      const fam = month ? month.family : x.family;
+      if (!fam) return { fill: 'var(--lens-empty)', cls: 'lens-empty', label: '' };
+      const clash = !month && x.rotClash;
+      return { fill: famColor(fam), cls: 'lens-family' + (clash ? ' lens-rot-clash' : ''), label: (clash ? '⚠ ' : '') + famShort(fam) };
+    }
     if (which === 'revenue') {
       const per = month ? month.per : x.per, k = stepOf(per, top), held = month ? month.here : x.planted;
       if (month && !month.here) return { fill: 'var(--lens-empty)', cls: 'lens-empty', label: '' };
@@ -142,6 +164,10 @@
   function said(eng, b, which = lens) {
     const fig = figures(eng), x = fig.spaces.get(b.id);
     if (!x || which === 'crop') return '';
+    if (which === 'family') {
+      if (!x.families.length) return 'No crop family planted';
+      return `${x.families.join(' → ')}${x.rotClash ? ` · ⚠ ${x.rotMsg}` : ''}`;
+    }
     if (which === 'revenue') {
       // the forecast's figure whatever the ground's word: a planting marked for sale in ground for the house earns, and is counted
       if (!(x.revenue > 0) && x.planted) {
@@ -194,12 +220,19 @@
     return words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : words[0] || 'place';
   }
   const dollars = n => n >= 100 ? money(n) : '$' + (Math.round(n * 10) / 10).toLocaleString('en-US');
-  const TITLES = { revenue: 'Projected revenue', use: 'In use', for: 'Grown for' };
+  const TITLES = { family: 'Plant family', revenue: 'Projected revenue', use: 'In use', for: 'Grown for' };
   /** The key for the lens in hand, drawn into the map's bar in place of the crops in the ground. */
   function legend(host) {
     const eng = App.state.engine, fig = figures(eng), list = [...fig.spaces.values()], places = list.filter(x => !x.soil);
     const parts = [];
-    if (lens === 'revenue') {
+    if (lens === 'family') {
+      const fams = new Map();
+      let clashes = 0;
+      for (const x of list) { if (x.family) fams.set(x.family, (fams.get(x.family) || 0) + 1); if (x.rotClash) clashes++; }
+      const topFams = [...fams.entries()].sort((a, b) => b[1] - a[1]).slice(0, 7);
+      parts.push(...topFams.map(([fam, n]) => h('span.lens-scale', h('i.lens-step', { style: { background: famColor(fam) } }), h('span', fam), h('b', num(n)))));
+      parts.push(h('span.lens-sum', clashes ? [h('b', plural(clashes, 'bed')), ' with rotation clash (⚠)'] : 'No rotation clashes'));
+    } else if (lens === 'revenue') {
       parts.push(scale('rev', fig.top.ft, dollars, 'per bed-foot'));
       if (places.length) parts.push(scale('rev', fig.top.place, dollars, `per ${placesSaid(fig)}`));
       parts.push(h('span.lens-scale', { dataset: { hook: 'lens-idle' } }, h('i.lens-step', { style: { background: 'var(--rev-idle)' } }), h('span', 'planted, no revenue'),
@@ -232,6 +265,9 @@
   }
   function helpRows(fig) {
     const estimates = ['Projected', 'Worked out from the yield and price estimates under Assumptions, not from what has sold.'];
+    if (lens === 'family') return [
+      ['Plant family', 'Colours each bed by the botanical family of its primary crop so you can plan block rotation at a glance.'],
+      ['Rotation clash (⚠)', 'Flags beds where the same family (including same-crop repeats or prior-year history) falls within the rotation window. Cover crops are exempt.']];
     if (lens === 'revenue') return [
       ['Revenue', 'Each space’s projected revenue for the season, from the Forecast, divided by its length in feet. The deeper the blue, the more a foot of it earns.'],
       ['Towers, containers, benches', `Per ${placesSaid(fig)}, on a scale of their own: they have no bed-feet.`],

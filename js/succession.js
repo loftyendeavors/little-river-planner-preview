@@ -888,7 +888,9 @@
       const late = wanted > date ? tryCrop(eng, opening, crop, { ...options, date: E.d2s(wanted), inner: true }) : null;
       if (late && late.ok && !late.frost) latest = wanted;   // as late as it goes in clear of the frost
     }
-    const y = eng.yieldOf(p, r), prev = opening.after && opening.after.r.c, rotation = !!(prev && prev.family && prev.family === r.c.family && prev.id !== r.c.id && prev.family !== 'Cover crop');
+    const y = eng.yieldOf(p, r), prev = opening.after && opening.after.r.c, next = opening.before && opening.before.r.c;
+    const sameFam = x => !!(x && x.family && r.c.family && x.family === r.c.family && x.family !== 'Cover crop');
+    const rotation = sameFam(prev) || sameFam(next);
     return { ...base, ok: true, spare, latest, units: y ? y.units : 0, unit: y ? y.unit : '', rotation, family: r.c.family || '' };
   }
   /**
