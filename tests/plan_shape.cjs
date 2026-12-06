@@ -579,6 +579,8 @@
     'lrfNext.source': 'text quiet',
     'lrfNext.startedAt': 'text quiet',
     'lrfNext.supplies': 'object',
+    'lrfNext.supplies.bagCuFt': 'number',
+    'lrfNext.supplies.bagName': 'text',
     'lrfNext.supplies.cuft': 'map',
     'lrfNext.supplies.cuft.*': 'number',
     'lrfNext.supplies.have': 'map',
@@ -588,6 +590,7 @@
     'lrfNext.supplies.carrierSize': 'number',   // default for both benches and Supplies
     'lrfNext.supplies.legacyCarrierSize': 'number', // physical size of the original on-hand stock
     'lrfNext.supplies.pockets': 'number',
+    'lrfNext.supplies.reuseTrays': 'bool',
     'lrfNext.trays': 'text',
     'lrfNext.trayStart': 'text',
     'lrfNext.waiting': 'records',
