@@ -5,8 +5,11 @@
  * Guarantees:
  *   1. Never writes to live "lrf-next:*" localStorage or IndexedDB databases.
  *   2. Never reads or writes "lrf-next:sync", and hard-disables Cloud Sync & folder sync.
- *   3. Offers 1-click client-side read-only copy of the owner's live browser plan
- *      ("lrf-next:plan" + live "lrf-next" blobs) strictly into "lrf-preview:*".
+ *   3. Stores preview plans in isolated IndexedDB ("lrf-preview:lrf-next") so preview
+ *      copies never eat into the shared 5 MB localStorage quota of the live app.
+ *   4. On first visit in the same browser as the live app, automatically makes a
+ *      read-only copy of the owner's live plan ("lrf-next:plan" + map/thumbs blobs)
+ *      strictly into "lrf-preview:*", with 1-click refresh, backup upload, and reset.
  */
 (function (root) {
   'use strict';
@@ -14,7 +17,7 @@
   const LIVE_PLAN_KEY = 'lrf-next:plan';
   const LIVE_SYNC_KEY = 'lrf-next:sync';
   const IDB_MARKER = '{"__lrfIdbPlan":true}';
-  const SPILL_AT = 3500000;
+  const CLEARED_KEY = PREFIX + 'cleared';
 
   // ── 1. Capture raw browser primitives before isolating ──
   const SP = root.Storage && root.Storage.prototype;
@@ -45,7 +48,15 @@
       if (!isLS(this)) return origSet.call(this, key, value);
       const k = String(key);
       if (k === LIVE_SYNC_KEY) return;
-      return origSet.call(this, PREFIX + k, String(value));
+      const str = String(value);
+      // Route preview plan payloads into isolated IndexedDB via store.js spillDevice()
+      // so preview never consumes shared localStorage quota on the origin.
+      if (k === LIVE_PLAN_KEY && str !== IDB_MARKER && origIdbOpen) {
+        const err = new Error('Preview stores plans in isolated IndexedDB');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSet.call(this, PREFIX + k, str);
     };
     SP.removeItem = function (key) {
       if (!isLS(this)) return origRemove.call(this, key);
@@ -195,21 +206,14 @@
     const countKey = PREFIX + 'lrf-next:plan-n';
     const planKey = PREFIX + LIVE_PLAN_KEY;
     const nextCount = String((Number(rawGet(countKey)) || 0) + 1);
-    if (text.length > SPILL_AT && origIdbOpen) {
+    if (origIdbOpen) {
       await writePreviewBlob('plan', text);
       rawSet(countKey, nextCount);
       rawSet(planKey, IDB_MARKER);
       return;
     }
-    try {
-      rawSet(countKey, nextCount);
-      rawSet(planKey, text);
-    } catch (_) {
-      if (!origIdbOpen) throw new Error('Browser storage quota exceeded.');
-      await writePreviewBlob('plan', text);
-      rawSet(countKey, nextCount);
-      rawSet(planKey, IDB_MARKER);
-    }
+    rawSet(countKey, nextCount);
+    rawSet(planKey, text);
   }
   function hasLivePlan() {
     const v = rawGet(LIVE_PLAN_KEY);
@@ -221,23 +225,67 @@
   function setMeta(m) {
     try { rawSet(PREFIX + 'meta', JSON.stringify(m)); } catch (_) { /* ignore */ }
   }
+  async function copyLivePlanData() {
+    let text = rawGet(LIVE_PLAN_KEY);
+    if (text === IDB_MARKER) text = await readLiveBlob('plan');
+    if (!text) throw new Error('No live plan was found in this browser.');
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.plantings)) throw new Error('The live plan in this browser could not be read.');
+    // Copy optional media/records strictly read-only into preview IndexedDB
+    for (const blobKey of ['thumbs', 'mapimage', 'attic', 'attic-new']) {
+      const val = await readLiveBlob(blobKey);
+      if (val) await writePreviewBlob(blobKey, val);
+    }
+    await writePreviewPlanText(text);
+    rawRemove(CLEARED_KEY);
+    const meta = { source: 'live', at: new Date().toISOString(), plantings: parsed.plantings.length, farm: (parsed.settings && parsed.settings.farm) || '' };
+    setMeta(meta);
+    return meta;
+  }
+
+  // Auto-bootstrap: on first open in the same browser as the live planner,
+  // copy the user's live plan read-only before LRFStore.connect() loads it.
+  // Also migrate any pre-existing bulky preview plan from localStorage into IndexedDB.
+  let autoBootstrap = null;
+  const existingPreview = rawGet(PREFIX + LIVE_PLAN_KEY);
+  if (!existingPreview && rawGet(CLEARED_KEY) !== '1' && hasLivePlan()) {
+    autoBootstrap = copyLivePlanData().then(() => {
+      updateBarText();
+      const b = document.getElementById('pvCopyLive');
+      if (b) b.textContent = 'Refresh copy from live plan';
+    }).catch(() => {});
+  } else if (existingPreview && existingPreview !== IDB_MARKER && origIdbOpen) {
+    autoBootstrap = writePreviewPlanText(existingPreview).catch(() => {});
+  }
+
+  // Ensure LRFStore.connect() waits for auto-bootstrap before app.js loads the plan
+  let storeApi = null;
+  Object.defineProperty(root, 'LRFStore', {
+    configurable: true,
+    enumerable: true,
+    get() { return storeApi; },
+    set(real) {
+      if (!real || typeof real !== 'object' || typeof real.create !== 'function') { storeApi = real; return; }
+      storeApi = Object.assign({}, real, {
+        create(onStatus) {
+          const s = real.create(onStatus);
+          const origConnect = s.connect;
+          s.connect = async () => {
+            if (autoBootstrap) await autoBootstrap;
+            return origConnect();
+          };
+          return s;
+        }
+      });
+    }
+  });
+
   async function copyLivePlan(btn) {
     const prev = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Copying live plan…';
     try {
-      let text = rawGet(LIVE_PLAN_KEY);
-      if (text === IDB_MARKER) text = await readLiveBlob('plan');
-      if (!text) throw new Error('No live plan was found in this browser.');
-      const parsed = JSON.parse(text);
-      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.plantings)) throw new Error('The live plan in this browser could not be read.');
-      // Copy optional media/records strictly read-only into preview IndexedDB
-      for (const blobKey of ['thumbs', 'mapimage', 'attic', 'attic-new']) {
-        const val = await readLiveBlob(blobKey);
-        if (val) await writePreviewBlob(blobKey, val);
-      }
-      await writePreviewPlanText(text);
-      setMeta({ source: 'live', at: new Date().toISOString(), plantings: parsed.plantings.length, farm: (parsed.settings && parsed.settings.farm) || '' });
+      await copyLivePlanData();
       root.location.reload();
     } catch (err) {
       btn.disabled = false;
@@ -269,6 +317,7 @@
         exact: true
       });
       if (ok) {
+        rawRemove(CLEARED_KEY);
         setMeta({ source: 'example', at: new Date().toISOString(), plantings: (plan.plantings || []).length, farm: 'Example Farm' });
         updateBarText();
       }
@@ -297,6 +346,7 @@
         try { origIdbDelete(PREFIX + dbName); } catch (_) { /* ignore */ }
       }
     }
+    try { rawSet(CLEARED_KEY, '1'); } catch (_) { /* ignore */ }
     root.location.reload();
   }
 
@@ -307,8 +357,12 @@
     const meta = getMeta();
     if (meta && meta.source === 'live') {
       statusEl.textContent = `Isolated copy of your live plan (${meta.plantings} plantings) · live data & sync untouched`;
+    } else if (meta && meta.source === 'backup') {
+      statusEl.textContent = `Isolated copy from backup (${meta.plantings} plantings) · live data & sync untouched`;
     } else if (meta && meta.source === 'example') {
       statusEl.textContent = `Example Farm loaded (${meta.plantings} plantings) · isolated preview (live data & sync untouched)`;
+    } else if (!hasLivePlan()) {
+      statusEl.textContent = 'No live plan found in this browser — open in your live planner browser, or click "Load backup (.zip/.json)…"';
     } else {
       statusEl.textContent = 'NE Veg Waves Preview (PR 1–10) · Isolated sandbox (live plan & sync untouched)';
     }
@@ -415,6 +469,21 @@
     bar.append(pill, statusEl, acts, hideBtn);
     document.body.prepend(bar);
     document.body.appendChild(fab);
+
+    // Track manual backup imports so status reflects the loaded farm copy
+    const imp = document.getElementById('importFile');
+    if (imp) {
+      imp.addEventListener('change', () => {
+        setTimeout(() => {
+          const st = root.LRFApp && root.LRFApp.state && root.LRFApp.state();
+          if (st && st.plan && Array.isArray(st.plan.plantings)) {
+            rawRemove(CLEARED_KEY);
+            setMeta({ source: 'backup', at: new Date().toISOString(), plantings: st.plan.plantings.length, farm: (st.plan.settings && st.plan.settings.farm) || '' });
+            updateBarText();
+          }
+        }, 800);
+      });
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountBar);
