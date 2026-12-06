@@ -550,6 +550,12 @@
     'lrfNext.buyerDemand[].unit': 'text',
     'lrfNext.buyerDemand[].thing': 'text',
     'lrfNext.buyerDemand[].amount': 'number',
+    'lrfNext.rotationHistory': 'map',
+    'lrfNext.rotationHistory.*': 'lines whole',
+    'lrfNext.rotationHistory.*[]': 'object',
+    'lrfNext.rotationHistory.*[].crop': 'text',
+    'lrfNext.rotationHistory.*[].family': 'text',
+    'lrfNext.rotationHistory.*[].year': 'number',
     'lrfNext.runs': 'records',          // a run of successions kept as one (E4, #90 section 9): joined run by run, each taken whole
     'lrfNext.runs[]': 'object whole',
     'lrfNext.runs[].bedIds': 'list',
@@ -567,6 +573,7 @@
     'lrfNext.runs[].sourceId': 'text',
     'lrfNext.runs[].margin': 'number',
     'lrfNext.runs[].placedSlots': 'number', // positions actually planted when a Back to back run was added
+    'lrfNext.runs[].portion': 'number',
     'lrfNext.runs[].reach': 'text',
     'lrfNext.runs[].then': 'list',
     'lrfNext.runs[].then[]': 'text',
@@ -903,6 +910,7 @@
     'settings.prodK': 'text',
     'settings.prodN': 'text',
     'settings.prodP': 'text',
+    'settings.seasonalDtm': 'bool',
     'settings.soilK': 'number',
     'settings.soilN': 'number',
     'settings.soilP': 'number',

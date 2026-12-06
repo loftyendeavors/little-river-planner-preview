@@ -139,8 +139,8 @@
       return done(shrunk ? 'partial' : 'ok', { ...base, ft: round(len), bedLayout: layout }, { shrunk });
     }
 
-    // How long it wants to be: its own length if it had one, otherwise as much as there is.
-    const ownLen = srcRect && sourceR.physicalLength < sourceR.cap - EPS ? Math.min(sourceR.physicalLength, L) : null;
+    // How long it wants to be: an explicit requested length, its own length if it had one, otherwise as much as there is.
+    const ownLen = options.wantLen > 0 ? Math.min(options.wantLen, L) : (srcRect && sourceR.physicalLength < sourceR.cap - EPS ? Math.min(sourceR.physicalLength, L) : null);
     const rects = used.length ? freeRects(L, used).filter(r => lengthOf(r) >= MIN_FT - EPS) : [{ a0: 0, a1: L, x0: 0, x1: 1 }];
     const wide = rects.filter(fullWidth), strips = rects.filter(r => !fullWidth(r) && rowGrid(r, others));
     const longest = list => list.slice().sort((a, b) => lengthOf(b) - lengthOf(a) || a.a0 - b.a0)[0];

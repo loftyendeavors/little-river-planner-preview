@@ -31,7 +31,7 @@
   }[store && store.readOnly] || '');
   const rebuild = () => { state.engine = E.create(state.plan, Lib); };
   /** What this app keeps beside a plan, apart from the plan's own records. It travels in a plan file's own note (see withOwn). */
-  const OWN_KEYS = ['crates', 'trayStart', 'trays', 'groups', 'facts', 'waiting', 'supplies', 'runs', 'buyerDemand', 'harvestEntries', 'waterFeed', 'chores'];
+  const OWN_KEYS = ['crates', 'trayStart', 'trays', 'groups', 'facts', 'waiting', 'supplies', 'runs', 'buyerDemand', 'harvestEntries', 'waterFeed', 'chores', 'rotationHistory'];
   /**
    * A fingerprint of what the plan says: the same for the same plan, whenever and wherever it was opened. The app's own
    * bookkeeping (when the plan was loaded, from which file) is left out. Sync and snapshots tell "changed" from "the same" by it.
@@ -2720,7 +2720,7 @@
     return { ok: false, why: 'The plan here kept changing while the two were being joined. It is tried again at the next look.' };
   }
   const WORDS = { seedInventory: 'seed on hand', assumptions: 'the assumptions', beds: 'the layout', gardens: 'the layout', map: 'the layout', containers: 'the layout', varieties: 'the crop library', crops: 'the crop library', cropUnits: 'the crop library',
-    nursery: 'the nursery', liveTrayPlans: 'tray demand', settings: 'the farm’s settings', customers: 'customers', planningPreferences: 'planning settings', 'own.waiting': 'what waits to be placed', 'own.runs': 'successions', 'own.supplies': 'supplies', 'own.waterFeed': 'water and feed', 'own.harvestEntries': 'harvest records', 'own.buyerDemand': 'buyer demand', 'own.chores': 'field tasks' };
+    nursery: 'the nursery', liveTrayPlans: 'tray demand', settings: 'the farm’s settings', customers: 'customers', planningPreferences: 'planning settings', 'own.waiting': 'what waits to be placed', 'own.runs': 'successions', 'own.supplies': 'supplies', 'own.waterFeed': 'water and feed', 'own.harvestEntries': 'harvest records', 'own.buyerDemand': 'buyer demand', 'own.chores': 'field tasks', 'own.rotationHistory': 'rotation history' };
   /** What was taken in, as a line: "1 sowing recorded, 2 plantings changed". */
   function takenLine(t) {
     const parts = [], n = (count, one, many) => `${UI.num(count)} ${count === 1 ? one : many}`;
@@ -3046,6 +3046,60 @@
     if (periods && periods.length) after.restPeriods = periods; else delete after.restPeriods;
     return commit(label || `Update rest periods on ${bedLabel(bed)}`, [{ kind: 'bed', before: bed, after }], { unchecked: true });
   }
+  async function rolloverSeason(nextYear) {
+    const eng = state.engine, plan = state.plan;
+    if (!eng || !plan) return null;
+    const curYear = planYear(), yr = Math.round(+nextYear || curYear + 1);
+    if (!Number.isInteger(yr) || yr < 2020 || yr > 2100 || yr === curYear) { toast('Choose a valid season year.'); return null; }
+    try { await snapshot(`Before ${yr} season rollover`, { quiet: true }); } catch (_) { /* continue if snapshot store is unavailable */ }
+    const prevRot = (plan.lrfNext && plan.lrfNext.rotationHistory) || {};
+    const nextRot = {};
+    for (const [bid, list] of Object.entries(prevRot)) {
+      if (Array.isArray(list)) nextRot[bid] = list.filter(x => x && +x.year >= yr - 5 && +x.year !== curYear);
+    }
+    let bedsLogged = 0;
+    for (const b of plan.beds || []) {
+      if (b.active === false || eng.isRack(b) || eng.isTower(b) || eng.isCt(b) || eng.isPool(b)) continue;
+      const seenFam = new Set(), entries = [];
+      for (const p of eng.plantingsIn(b.id)) {
+        const r = eng.calc(p);
+        if (!r || !r.c || eng.isCoverCrop(r.c) || !r.c.family) continue;
+        const fam = String(r.c.family).trim();
+        if (!fam || seenFam.has(fam.toLowerCase())) continue;
+        seenFam.add(fam.toLowerCase());
+        entries.push({ year: curYear, family: fam, crop: r.c.name || '' });
+      }
+      if (entries.length) {
+        nextRot[b.id] = [...(nextRot[b.id] || []), ...entries];
+        bedsLogged++;
+      }
+    }
+    const ops = [];
+    const curSt = plan.settings || {};
+    ops.push({ kind: 'settings', before: curSt, after: { ...curSt, year: yr } });
+    ops.push({ kind: 'own', key: 'rotationHistory', before: plan.lrfNext?.rotationHistory || null, after: Object.keys(nextRot).length ? nextRot : null });
+    for (const clearKey of ['chores', 'runs', 'waiting', 'harvestEntries']) {
+      if (plan.lrfNext && plan.lrfNext[clearKey] != null) ops.push({ kind: 'own', key: clearKey, before: plan.lrfNext[clearKey], after: null });
+    }
+    let carried = 0, cleared = 0;
+    for (const p of plan.plantings || []) {
+      const r = eng.calc(p);
+      const standing = !!(r && eng.isStandingCrop(p, r) && !eng.failedOn(p) && !(p.workflow && p.workflow.outcome === 'failed') && !(r.actualClear && r.actualClear.getFullYear() < yr));
+      if (standing) {
+        const mmdd = String(p.date || '04-15').slice(5) || '04-15';
+        const nextP = { ...p, date: `${yr}-${mmdd}`, established: true, standId: p.standId || p.id, plantedIn: p.plantedIn || (r.field ? r.field.getFullYear() : curYear) };
+        delete nextP.done; delete nextP.workflow; delete nextP.tasks; delete nextP.sowOn; delete nextP.harvestEnd; delete nextP.failed; delete nextP.run;
+        ops.push({ before: p, after: nextP });
+        carried++;
+      } else {
+        ops.push({ before: p, after: null });
+        cleared++;
+      }
+    }
+    if (!commit(`Start ${yr} season from ${curYear}`, ops, { unchecked: true })) return null;
+    setDate(new Date(yr, 4, 15));
+    return { year: yr, carried, cleared, bedsLogged };
+  }
 
   on('plan', () => Thumbs.index(state.plan));   // first listener: views drawn after it see the right crop pictures
 
@@ -3053,7 +3107,7 @@
     state, on, emit, start, planYear, setDate, select, setView, arm, bedLabel, cropLabel,
     commit, undo, redo, lastChange, refuse, setLines, setUse, setGives, setPlantedIn, farmDates, farmDatesPreview, setFarmDates, shareDrop, applyShare, askShare, asksToShare, equalShares, planVarieties, addVarieties, sendToWait, mixing: () => state.mixing, endMixing: () => setMixing(null), updatePlanting, updateBeds, setBedRestPeriods, removePlantings, preview, place, addPlantings, openAhead, setAssumption, setGardenType, setStart, setStarts, setYield, setSell, setSellV, setLooked, setStartLooked, setStarting, setHouse, setHouseFarm, weeklyOverplanting, setWeeklyOverplanting, addThing, setThing, removeThing, thingWaits, thingWhy, THING_UNITS, sellOps, thingsAfter,
     auditSurvey, auditStudy, auditPreview, auditApply,
-    chores, addChore, toggleChore, deleteChore,
+    chores, addChore, toggleChore, deleteChore, rolloverSeason,
     waiting, waitingOne, placeWaiting, removeWaiting, updateWaiting, runs, addRun, removeRun, runEditRecords, editMembers, previewRunEdit, applyRunEdit, harvestEntries, harvestProducts, recordHarvest, takeBackHarvest, startPlan, startPlanCheck, canStartPlan: () => isSample() && !state.unreadable && !elsewhere() && !cloudMayHoldPlan(),
     revise: assume, impact, varietyRecord, keepVarietyRecord, keepThumb, addPhotos, openFiles, rebuildThumbs, photoGaps, photoSource, loadInventory, inventoryNow, stockNow, editStock, packsFor, coverFor, sowingOf, recordSowing, takeBackSowing, recordSowings, takeBackSowings, planSowings, recordWork, previewWork, takeBackWork, delayWork, skipWork, noteWork, failedRange, previewFailed, markFailed, seasonRecords, takeBackSeason, today: todayText, uid, storage: () => (store ? store.backend : 'memory'),
     yieldOps, engineAfter: ops => E.create(withOps(state.plan, ops, 'do'), Lib),

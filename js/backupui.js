@@ -354,6 +354,23 @@
           customers.length ? h('ul.fs-list', customers.map(c => h('li', h('span', h('b', c.name), ` · ${c.kind || 'market'}`),
             h('button.btn.quiet.small', { type: 'button', onclick: () => { App.commit(`Remove buyer: ${c.name}`, [{ kind: 'customer', before: c, after: null }], { unchecked: true }); draw(); } }, 'Remove')))) : h('p.bk-note', 'No buyers or market channels yet.'),
           h('div.fs-add', custName, custKind, h('button.btn.small', { type: 'button', onclick: addCustomer }, '+ Add'))),
+        h('section.fs-sec',
+          h('h3', 'Start next season'),
+          h('p.bk-note', `Save a snapshot of ${App.planYear()}, log each soil bed’s crop families into rotation history, carry over standing perennials, beds, seed stock, nursery benches and water gear, and clear annual plantings for the new year.`),
+          (() => {
+            const yrIn = h('input', { type: 'number', min: 2020, max: 2100, step: 1, value: String(App.planYear() + 1), 'aria-label': 'Next season year' });
+            const go = async () => {
+              const nextYr = Math.round(+yrIn.value);
+              if (!Number.isInteger(nextYr) || nextYr < 2020 || nextYr > 2100 || nextYr === App.planYear()) { UI.toast('Choose a different year between 2020 and 2100.'); return; }
+              const ok = await UI.confirm(`Start the ${nextYr} season from this plan?`, `A snapshot of ${App.planYear()} is saved first, bed rotation history is recorded, standing perennials carry over, and annual plantings & field chores clear. Undo reverses the whole rollover.`, 'Start ' + nextYr + ' season');
+              if (!ok) return;
+              const res = await App.rolloverSeason(nextYr);
+              if (!res) return;
+              dlg.close(); dlg.remove();
+              UI.toast(`${nextYr} season ready: ${res.bedsLogged} beds logged to rotation history, ${res.carried} perennial${res.carried === 1 ? '' : 's'} carried over.`, { label: 'Undo', run: App.undo });
+            };
+            return h('div.fs-add', h('label.fs-mini', 'Year', yrIn), h('button.btn.small', { type: 'button', onclick: go }, 'Start next season…'));
+          })()),
         h('div.dialog-actions', h('button.btn.primary', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Done')));
     };
     draw();

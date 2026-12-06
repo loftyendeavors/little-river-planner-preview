@@ -181,7 +181,12 @@
         count = countNow();   // read before the plan: a write that lands between the two is then seen at this window's next write
         const text = root.localStorage.getItem(DEVICE_KEY);
         read = true;
-        return text ? JSON.parse(text) : null;
+        if (!text) return null;
+        if (text === IDB_MARKER && root.indexedDB) {
+          const spilled = await idbDo('readonly', st => st.get('plan'));
+          return typeof spilled === 'string' && spilled ? JSON.parse(spilled) : null;
+        }
+        return JSON.parse(text);
       }
       return null;
     }
@@ -218,18 +223,49 @@
       saved = next.parts; buckets = next.buckets;
     }
 
+    const IDB_MARKER = '{"__lrfIdbPlan":true}', SPILL_AT = 3500000;
+    const isQuotaError = e => !!e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014 || /quota/i.test(String(e.message || '')));
+    async function spillDevice(text, alreadyBumped) {
+      await idbDo('readwrite', st => st.put(text, 'plan'));
+      if (!alreadyBumped) {
+        if (countNow() !== count) { stop('changed'); return false; }
+        try {
+          root.localStorage.setItem(COUNT_KEY, String(count + 1)); count += 1;
+        } catch (err) {
+          if (!isQuotaError(err)) throw err;
+          root.localStorage.removeItem(DEVICE_KEY);
+          root.localStorage.setItem(COUNT_KEY, String(count + 1)); count += 1;
+        }
+      }
+      try {
+        root.localStorage.setItem(DEVICE_KEY, IDB_MARKER);
+      } catch (err) {
+        if (!isQuotaError(err)) throw err;
+        root.localStorage.removeItem(DEVICE_KEY);
+        root.localStorage.setItem(DEVICE_KEY, IDB_MARKER);
+      }
+      return true;
+    }
     /**
      * One write of the plan to this browser's storage. The count is read again first: if it is not the one this window last
      * read or wrote, another window has written since, and nothing is written. The count is written before the plan: a page
      * that ends between the two leaves a moved count over an old plan, which only makes other windows stop, where the other
-     * order could let a window write over a newer plan unseen.
+     * order could let a window write over a newer plan unseen. Plans above 3.5 MB or hitting localStorage quota spill into
+     * IndexedDB cleanly while keeping the counter + marker in localStorage for multi-tab safety.
      */
     function writeDevice(core) {
       const text = JSON.stringify(core);
       if (countNow() !== count) { stop('changed'); return false; }
-      root.localStorage.setItem(COUNT_KEY, String(count + 1)); count += 1;
-      root.localStorage.setItem(DEVICE_KEY, text);
-      return true;
+      if (text.length > SPILL_AT && root.indexedDB) return spillDevice(text, false);
+      let bumped = false;
+      try {
+        root.localStorage.setItem(COUNT_KEY, String(count + 1)); count += 1; bumped = true;
+        root.localStorage.setItem(DEVICE_KEY, text);
+        return true;
+      } catch (error) {
+        if (!root.indexedDB || !isQuotaError(error)) throw error;
+        return spillDevice(text, bumped);
+      }
     }
     async function flush() {
       if (held || readOnly || saving || !dirty) return;
@@ -239,7 +275,11 @@
         status('saving');
         try {
           if (backend === 'cloud') await writeCloud(core);
-          else if (backend === 'device' && !writeDevice(core)) { dirty = dirty || core; saving = false; return; }
+          else if (backend === 'device') {
+            const wrote = writeDevice(core);
+            const ok = wrote && typeof wrote.then === 'function' ? await wrote : wrote;
+            if (!ok) { dirty = dirty || core; saving = false; return; }
+          }
           failed = false;
         } catch (error) {
           failed = true; dirty = dirty || core; saving = false;

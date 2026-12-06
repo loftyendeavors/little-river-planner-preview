@@ -161,43 +161,57 @@
       return h('div.fd-row', { dataset: { key: f.key, changed: 'false' } }, h('label', { for: 'fd-' + f.key }, f.label), h('span.fd-set', input, notes[f.key]), h('p.fd-does', f.does));
     };
     const origTunnelFrost = !!(App.state.plan.settings && App.state.plan.settings.tunnelWindowFrost);
+    const origSeasonalDtm = !!(App.state.plan.settings && App.state.plan.settings.seasonalDtm);
     const tunnelFrostBox = h('input', { type: 'checkbox', id: 'fdTunnelFrost', checked: origTunnelFrost });
-    const tunnelFrostNote = h('small.fd-fine');
-    const previewTunnelFrost = () => {
-      const nextOn = tunnelFrostBox.checked;
-      if (nextOn === origTunnelFrost) { tunnelFrostNote.textContent = ''; return; }
-      const testPlan = { ...App.state.plan, settings: { ...App.state.plan.settings, tunnelWindowFrost: nextOn } };
+    const seasonalDtmBox = h('input', { type: 'checkbox', id: 'fdSeasonalDtm', checked: origSeasonalDtm });
+    const neOptsNote = h('small.fd-fine');
+    const syncNeApply = () => {
+      const anyOpt = tunnelFrostBox.checked !== origTunnelFrost || seasonalDtmBox.checked !== origSeasonalDtm;
+      apply.disabled = !!(FD.preview(App.state.engine, draft).errors.length) || (!FD.KEYS.some(k => draft[k] !== start.dates[k]) && !anyOpt);
+    };
+    const previewNeOpts = () => {
+      const tfChanged = tunnelFrostBox.checked !== origTunnelFrost, sdChanged = seasonalDtmBox.checked !== origSeasonalDtm;
+      if (!tfChanged && !sdChanged) { neOptsNote.textContent = ''; return; }
+      const testPlan = { ...App.state.plan, settings: { ...App.state.plan.settings, tunnelWindowFrost: tunnelFrostBox.checked, seasonalDtm: seasonalDtmBox.checked } };
       const beforeEng = App.state.engine, afterEng = E.create(testPlan, root.LRFLib, { sowing: false });
-      let moved = 0;
+      let movedFirst = 0, movedLast = 0;
       for (const p of testPlan.plantings) {
         const a = beforeEng.calc(p), b = afterEng.calc(p);
-        if (a && b && (+a.last !== +b.last)) moved++;
+        if (!a || !b) continue;
+        if (+a.first !== +b.first) movedFirst++;
+        else if (+a.last !== +b.last) movedLast++;
       }
-      tunnelFrostNote.textContent = moved ? `Would move harvest end on ${plural(moved, 'unheated tunnel planting')}.` : 'Moves no plantings in this plan.';
+      const bits = [];
+      if (movedFirst) bits.push(`first harvest on ${plural(movedFirst, 'shoulder planting')}`);
+      if (movedLast) bits.push(`harvest end on ${plural(movedLast, 'unheated tunnel planting')}`);
+      neOptsNote.textContent = bits.length ? `Would shift ${bits.join(' and ')}.` : 'Moves no plantings in this plan.';
     };
-    tunnelFrostBox.addEventListener('change', () => { previewTunnelFrost(); apply.disabled = !!(FD.preview(App.state.engine, draft).errors.length) || (!FD.KEYS.some(k => draft[k] !== start.dates[k]) && tunnelFrostBox.checked === origTunnelFrost); });
+    tunnelFrostBox.addEventListener('change', () => { previewNeOpts(); syncNeApply(); });
+    seasonalDtmBox.addEventListener('change', () => { previewNeOpts(); syncNeApply(); });
     const el = h('dialog.dialog.bk.fd', { id: 'seasonDlg', oncancel: e => { e.preventDefault(); close(); } },
       h('button.icon-btn.close', { type: 'button', id: 'fdClose', 'aria-label': 'Close', title: 'Close. Nothing is changed.', onclick: () => close() }, '×'),
       h('h2', `The season’s dates, ${year}`),
       h('p.dlg-lead', 'Five days of the year the plan is worked out from. Change one and what it does to the plan is shown below. Nothing changes until you press Apply.'),
       Object.entries(FD.GROUPS).map(([group, title]) => h('section.fd-group', { dataset: { group } }, h('h3', title), FD.FIELDS.filter(f => f.group === group).map(row))),
       h('p.fd-fine.fd-cover', 'A tunnel that still freezes counts the frost dates with its own days of protection added. A crop with a field day of its own keeps it.'),
-      h('section.fd-group', h('h3', 'Northeast high-tunnel option'),
-        h('label.sd-check', tunnelFrostBox, h('span', 'Cut off fixed-window frost-tender crops at each unheated tunnel’s fall frost date (opt-in)')),
-        tunnelFrostNote),
+      h('section.fd-group', h('h3', 'Northeast high-tunnel & shoulder options'),
+        h('div.sd-checks',
+          h('label.sd-check', tunnelFrostBox, h('span', 'Cut off fixed-window frost-tender crops at each unheated tunnel’s fall frost date (opt-in)')),
+          h('label.sd-check', seasonalDtmBox, h('span', 'Add shoulder-season growing time (+15% before Apr 15, +20% from Sep 15 on in field & unheated tunnels; opt-in)'))),
+        neOptsNote),
       sum,
       h('div.dialog-actions', reset, h('span.grow'), h('button.btn', { type: 'button', id: 'fdCancel', onclick: () => close() }, 'Cancel'), apply));
-    reset.addEventListener('click', () => { for (const key of FD.KEYS) { draft[key] = start.dates[key]; inputs[key].value = `${year}-${draft[key]}`; } tunnelFrostBox.checked = origTunnelFrost; previewTunnelFrost(); draw(); });
+    reset.addEventListener('click', () => { for (const key of FD.KEYS) { draft[key] = start.dates[key]; inputs[key].value = `${year}-${draft[key]}`; } tunnelFrostBox.checked = origTunnelFrost; seasonalDtmBox.checked = origSeasonalDtm; previewNeOpts(); draw(); });
     apply.addEventListener('click', () => {
       if (apply.disabled) return;
       const datesChanged = FD.KEYS.some(k => draft[k] !== start.dates[k]);
-      const tfChanged = tunnelFrostBox.checked !== origTunnelFrost;
+      const tfChanged = tunnelFrostBox.checked !== origTunnelFrost, sdChanged = seasonalDtmBox.checked !== origSeasonalDtm;
       if (datesChanged && !App.setFarmDates(draft)) { draw(); return; }
-      if (tfChanged) {
+      if (tfChanged || sdChanged) {
         const st = App.state.plan.settings || {};
-        App.commit(tunnelFrostBox.checked ? 'Enable unheated tunnel fall frost cutoff' : 'Disable unheated tunnel fall frost cutoff',
-          [{ kind: 'settings', before: st, after: { ...st, tunnelWindowFrost: tunnelFrostBox.checked } }], { unchecked: true });
-        UI.toast(tunnelFrostBox.checked ? 'Unheated tunnel fall frost cutoff turned on.' : 'Unheated tunnel fall frost cutoff turned off.', { label: 'Undo', run: App.undo });
+        const after = { ...st, ...(tfChanged ? { tunnelWindowFrost: tunnelFrostBox.checked } : {}), ...(sdChanged ? { seasonalDtm: seasonalDtmBox.checked } : {}) };
+        App.commit('Update Northeast season options', [{ kind: 'settings', before: st, after }], { unchecked: true });
+        UI.toast('Northeast season options updated.', { label: 'Undo', run: App.undo });
       }
       close();
     });

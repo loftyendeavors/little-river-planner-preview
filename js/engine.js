@@ -673,9 +673,18 @@
       const ends = actual.length ? actual : models.map(q => s2d(q.standEnd)).filter(validDate);
       return ends.length ? minDate(ends) : null;
     }
+    function shoulderDtm(c, b, field, p) {
+      if (settings.seasonalDtm !== true || c.micro || isRack(b) || pinned(p)) return c.dtm;
+      const g = gardenOf(b) || {};
+      if (g.type === 'greenhouse') return c.dtm;
+      const m = field.getMonth() + 1, d = field.getDate();
+      if (m < 4 || (m === 4 && d <= 15)) return Math.max(1, Math.round(c.dtm * 1.15));
+      if (m > 9 || (m === 9 && d >= 15)) return Math.max(1, Math.round(c.dtm * 1.2));
+      return c.dtm;
+    }
     function harvestPeriod(c, b, field, p) {
       if (c.micro && isRack(b)) { const first = addDays(field, c.dtm); return { harvestMode: 'window', first, last: first, modeledLast: first, automaticEnd: first, harvestDays: 1, expectedDays: 1, removal: null }; }
-      const mode = harvestModeFor(c, null, p), first = addDays(field, c.dtm);
+      const mode = harvestModeFor(c, null, p), first = addDays(field, shoulderDtm(c, b, field, p));
       const automaticEnd = mode === 'season' ? seasonHarvestEnd(c, b, field, p) : addDays(first, Math.max(0, c.hw - 1));
       const explicit = s2d(p.harvestEnd), own = validDate(explicit), modeledLast = own ? explicit : automaticEnd, removal = standEndDate(p);
       const last = removal && removal < modeledLast ? removal : modeledLast;

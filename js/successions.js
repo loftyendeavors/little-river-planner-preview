@@ -34,7 +34,7 @@
   // the Timeline as ghosts, after "See them on the Timeline", until it is added, cancelled or opened here again.
   // by: 'beds' (Days apart), 'amount' (Weekly amount) or 'refill' (Back to back: `beds` of them, first planted `gap` days apart unless `even`)
   // out: the beds of the garden the grower left out (sent as the garden's other beds, bedIds); cleared when the garden changes
-  const D = { cropId: '', varietyId: '', thing: '', by: 'amount', want: '', margin: 0, every: 14, datesFor: 'picking', from: '', to: '', gardenId: '', kind: 'bed', sourceId: '', then: [], drop: [], out: [], fresh: true, beds: '', bedsHand: false, even: true, gap: '' };
+  const D = { cropId: '', varietyId: '', thing: '', by: 'amount', want: '', margin: 0, every: 14, datesFor: 'picking', from: '', to: '', gardenId: '', kind: 'bed', portion: 1, sourceId: '', then: [], drop: [], out: [], fresh: true, beds: '', bedsHand: false, even: true, gap: '' };
   // planning: a succession is being planned (the page opened on one, or New succession); after Add or Cancel none is, until New succession.
   // menu: the number of the planting whose bar was pressed, its one choice open; allGardens: every garden listed under "If it runs out of room"
   const UI_STATE = { pick: 'draft', answer: null, shown: false, removeAll: false, planning: true, menu: null, allGardens: false };
@@ -51,7 +51,7 @@
   const crops = (eng, source) => eng.crops().filter(c => plans(eng, c, source && source.cropId === c.id ? source : null));
   const spaceName = kind => S.kindWord[kind] || 'bed';
   const sowingName = kind => ({ bed: 'whole bed', tower: 'whole tower', containers: 'whole group', bench: 'bench place' })[kind] || 'whole bed';
-  const blockName = () => D.kind === 'containers' && D.sourceId ? 'block of containers' : sowingName(D.kind);
+  const blockName = () => D.kind === 'containers' && D.sourceId ? 'block of containers' : D.kind === 'bed' && D.portion === 0.5 ? 'half bed' : D.kind === 'bed' && D.portion === 0.25 ? 'quarter bed' : sowingName(D.kind);
   const sourceOf = eng => D.sourceId ? eng.planting(D.sourceId) : null;
   const backToBack = (n, kind) => `${plural(n, spaceName(kind))}, back to back`;
   const canStartHere = (eng, bed) => !!bed && !eng.isPool(bed) && (!eng.isRack(bed) || eng.plantingsIn(bed.id).some(p => plans(eng, eng.crop(p.cropId), p)));
@@ -65,6 +65,7 @@
   function selectGarden(eng, crop, selected, planting) {
     D.gardenId = selected?.garden.id || '';
     D.kind = selected?.kind || 'bed';
+    if (D.kind !== 'bed') D.portion = 1;
     const source = planting && D.kind !== 'bed' && eng.spaceKind(eng.bedOf(planting.bedId)) === D.kind ? planting : S.runSource(eng, crop.id, D.varietyId, D.kind);
     D.sourceId = source?.id || '';
     const allowed = new Set(bedGardens(eng, crop).filter(g => g.kind === D.kind).map(g => g.garden.id));
@@ -84,11 +85,12 @@
   /** The input the solver is given for the succession being planned. */
   function ask() {
     const gardenIds = D.gardenId ? [D.gardenId] : [], bedIds = bedIdsAsked();
+    const frac = D.kind === 'bed' && D.portion > 0 && D.portion < 1 ? { portion: D.portion } : {};
     if (D.by === 'refill') return { cropId: D.cropId, kind: D.kind, varietyId: D.varietyId || undefined, by: 'beds', reach: 'refill', beds: +D.beds, ...(D.even ? {} : { every: +D.gap }),
-      datesFor: D.datesFor, from: D.from, to: D.to, wholeBeds: true, gardenIds, bedIds, then: D.then.slice(), drop: [] };
+      datesFor: D.datesFor, from: D.from, to: D.to, ...frac, wholeBeds: true, gardenIds, bedIds, then: D.then.slice(), drop: [] };
     const by = D.by === 'beds' ? 'beds' : 'amount';
     return { cropId: D.cropId, kind: D.kind, sourceId: D.sourceId || undefined, varietyId: D.varietyId || undefined, thing: by === 'amount' && D.thing ? D.thing : undefined, by, ...(by === 'amount' ? { want: +D.want, margin: +D.margin || 0 } : { every: +D.every }),
-      datesFor: D.datesFor, from: D.from, to: D.to, reach: 'spacing', wholeBeds: true, gardenIds, bedIds, then: D.then.slice(), drop: D.drop.slice() };
+      datesFor: D.datesFor, from: D.from, to: D.to, reach: 'spacing', ...frac, wholeBeds: true, gardenIds, bedIds, then: D.then.slice(), drop: D.drop.slice() };
   }
   /**
    * Back to back starts from the beds of the garden a planting could go into on the first date, until a number is typed. Settled
@@ -276,6 +278,9 @@
       h('div.fld', h('span', 'Plan by', planBy),
         seg('Plan by', { hook: 'succ-plan-by' }, D.by, [['beds', 'Days apart', `One ${blockName()} every so many days`], ...(D.kind === 'bench' ? [] : [['amount', 'Weekly amount', 'So much a week: the spacing is found']]),
           ...(D.kind === 'bed' ? [['refill', 'Back to back', 'A set of beds, each planted again the day it clears']] : [])], by => { if (by === 'amount' && !(+D.want > 0)) D.want = String(round(wantedFor(eng, crop))); set({ by, drop: [] }); })),
+      D.kind === 'bed' ? h('div.fld', h('span', 'Planting size'),
+        seg('Planting size', {}, String(D.portion || 1), [['1', 'Whole bed', 'Each planting takes a full bed'], ['0.5', '½ bed', 'Each planting takes half a bed (2 can share one bed)'], ['0.25', '¼ bed', 'Each planting takes a quarter bed (4 can share one bed)']],
+          v => set({ portion: +v || 1, drop: [] }))) : null,
       refill ? refillFields(eng, result) : amount ? h('div.su-pair',
         fld('Wanted a week', h('input', { type: 'number', id: 'suWant', min: 0, step: 'any', value: D.want, dataset: { hook: 'succ-want' }, onchange: e => set({ want: e.target.value, drop: [] }) })),
         sold.length ? fld('Sold by', h('select', { id: 'suThing', dataset: { hook: 'succ-thing' }, onchange: e => set({ thing: e.target.value, drop: [] }) },

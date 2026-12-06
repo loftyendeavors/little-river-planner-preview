@@ -124,7 +124,8 @@
       if (o.kind === 'containers') source.ft = o.size;
     }
     const payload = source ? { plantingId: source.id, copy: true } : { cropId: o.crop.id, varietyId: o.variety ? o.variety.id : undefined };
-    const res = Rails.propose(eng, payload, { bedId: bed.id, date }, { source, noShrink: false });
+    const wantLen = o.kind === 'bed' && o.portion > 0 && o.portion < 1 ? Math.max(1, Math.round(eng.capOf(bed) * o.portion * 10) / 10) : null;
+    const res = Rails.propose(eng, payload, { bedId: bed.id, date }, { source, noShrink: false, ...(wantLen ? { wantLen } : {}) });
     if (o.kind === 'tower' && res.r && res.r.plants !== eng.capOf(bed)) {
       res.p = { ...res.p, towerUsedSites: eng.capOf(bed) };
       res.r = eng.evaluate(res.p);
@@ -222,6 +223,7 @@
     if (refill && by !== 'beds') return { error: 'Back to back is planned by beds, not by an amount a week.' };
     if (refill && kind !== 'bed') return { error: `Back to back is for beds: a ${kindWord[kind]} is planned by days apart.` };
     if (o0.wholeBeds === false) return { error: 'A planting of a succession is one whole bed.' };
+    const portion = kind === 'bed' && [0.25, 0.5, 1].includes(+o0.portion) ? +o0.portion : 1;
     const from = E.s2d(o0.from), to = E.s2d(o0.to);
     if (!E.validDate(from)) return { error: 'Choose the first date.' };
     if (!E.validDate(to) || to < from) return { error: 'Choose a last date on or after the first.' };
@@ -256,10 +258,10 @@
     if (!list.length) return { error: bedIds.length ? 'This crop cannot go in the beds chosen.' : 'Choose a garden with ground this crop can go in.' };
     const thing = by === 'amount' && o0.thing ? String(o0.thing) : '';
     const record = { ...(kind !== 'bed' ? { kind } : {}), ...(source ? { sourceId: source.id } : {}), id: typeof o0.id === 'string' && o0.id ? o0.id : 'run-' + newId(), cropId: crop.id, ...(variety ? { varietyId: variety.id } : {}), ...(thing ? { thing } : {}), by,
-      ...(by === 'amount' ? { want, margin } : {}), datesFor, from: E.d2s(from), to: E.d2s(to), reach: refill ? 'refill' : 'spacing', ...(refill ? { beds } : {}), ...(every ? { every } : {}), wholeBeds: true, gardenIds, bedIds, then };
+      ...(by === 'amount' ? { want, margin } : {}), datesFor, from: E.d2s(from), to: E.d2s(to), reach: refill ? 'refill' : 'spacing', ...(refill ? { beds } : {}), ...(every ? { every } : {}), ...(portion < 1 ? { portion } : {}), wholeBeds: true, gardenIds, bedIds, then };
     // the sowings the grower dropped from the proposal, by their number: left out of what is laid, never of the spacing found
     const drop = new Set((Array.isArray(o0.drop) ? o0.drop : []).map(Number).filter(n => Number.isInteger(n) && n >= 1));
-    return { record, drop, crop, variety, thing, by, datesFor, from, to, every, want, margin, wanted: want == null ? null : weeklyTarget(want, margin), spaces: list, named: first, source, kind, size, reach, beds };
+    return { record, drop, crop, variety, thing, by, datesFor, from, to, every, want, margin, wanted: want == null ? null : weeklyTarget(want, margin), spaces: list, named: first, source, kind, size, portion, reach, beds };
   }
   /** Try the planting for a target date, dating back from a first-pick target in this bed. */
   function draftOn(probe, o, bed, target) {
@@ -269,13 +271,14 @@
     const date = E.addDays(target, -E.dayDiff(first.r.first, first.r.field));
     return draftFor(probe, o, bed, date);
   }
-  /** One sowing tried in one whole bed, on the date of the run it is numbered for: { p, r } or { why }. A date is never moved. */
+  /** One sowing tried in one bed (whole or fractional portion), on the date of the run it is numbered for: { p, r } or { why }. A date is never moved. */
   function sowIn(probe, o, bed, target) {
     const res = draftOn(probe, o, bed, target);
     if (!res) return { why: 'This crop cannot be worked out here' };
     if (res.state === 'blocked' || !res.r) return res.why === 'held' ? { why: heldWhy(probe, res), ...heldBy(probe, res, o.record && o.record.id) } : { why: res.why === 'too-long' ? 'Does not fit the space' : 'This crop cannot go here' };
     if (res.p.bedLayout) return { why: 'Only some of the rows are free' };
-    if (!(res.r.tw || res.r.physicalLength >= (o.size ?? res.r.cap) - EPS)) return { why: `Only part of it is free (${Math.floor(res.r.physicalLength)} ${probe.capUnit(bed)})` };
+    const wantLen = o.kind === 'bed' && o.portion > 0 && o.portion < 1 ? Math.max(1, Math.round(res.r.cap * o.portion * 10) / 10) : (o.size ?? res.r.cap);
+    if (!(res.r.tw || res.r.physicalLength >= wantLen - EPS)) return { why: `Only part of it is free (${Math.floor(res.r.physicalLength)} ${probe.capUnit(bed)})` };
     const trouble = seasonTrouble(probe, res.p, res.r);
     if (trouble) return { why: trouble };
     if (!(res.r.harvestDays > 0) && !res.r.frostCut) return { why: 'Nothing would be ready before the season ends' };   // the frost stops none
