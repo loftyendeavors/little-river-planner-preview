@@ -124,7 +124,10 @@ def run(page, width):
           LRFApp.setDate(new Date(year, 5, 15)); return out; })('%s')""" % group['id'])
         check(tag + 'a crop keeps the same containers on every day it stands, no container holds two crops, and every crop that fits is drawn whole', seats['clash'] == 0 and seats['moved'] == 0 and seats['short'] == 0 and seats['seen'] > 0, seats)
         js("LRFMap.fitSpaces(['%s'], false)" % group['id']); page.wait_for_timeout(250)
-        named = js("""[...document.querySelectorAll('#mapBeds [data-bed="%s"] .bed-label')].filter(e => e.style.display !== 'none' && e.textContent).length""" % group['id'])
+        # the map names a group's crops beside it when it is pointed at (js/mapcallouts.js), or inside it where a name fits
+        box = js("""(id => { const r = document.querySelector('#mapBeds [data-bed="' + id + '"] .bed-base').getBoundingClientRect(); return { x: r.left + 2, y: r.top + 2 }; })('%s')""" % group['id'])
+        page.mouse.move(box['x'], box['y']); page.wait_for_timeout(200)
+        named = js("""document.querySelectorAll('.co-list:not([hidden]) .co-row').length + [...document.querySelectorAll('#mapBeds [data-bed="%s"] .bed-label')].filter(e => getComputedStyle(e).display !== 'none' && e.textContent).length""" % group['id'])
         check(tag + 'zoomed in, the crops in a group of containers are named', named >= 1, named)
         page.screenshot(path=os.path.join(shots, 'crates-%d.png' % width))
         # a crop dragged within its own group takes other containers; one that went in before it keeps its place
@@ -228,7 +231,7 @@ def run(page, width):
     check(tag + '“Edit layout” leads the map’s tools, is not clipped, and the tools stay clear of the scale marker', tools['first'] and tools['clear'] and tools['fits'] and tools['text'] == 'Edit layout', tools)
     page.click('#mapEditToggle'); page.wait_for_timeout(200)
     mode = js("""({ on: LRFMapEdit.on(), body: document.body.dataset.layout, lib: getComputedStyle(document.getElementById('libList')).display, side: getComputedStyle(document.getElementById('layoutSide')).display,
-      insp: getComputedStyle(document.getElementById('inspectorBody')).display, panel: getComputedStyle(document.getElementById('layoutPanel')).display, season: getComputedStyle(document.getElementById('mapSeasonToggle')).display,
+      insp: getComputedStyle(document.getElementById('inspectorBody')).display, panel: getComputedStyle(document.getElementById('layoutPanel')).display, season: document.querySelector('[data-hook=lens-menu]').getClientRects().length ? 'shown' : 'none',
       pressed: document.getElementById('mapEditToggle').getAttribute('aria-pressed'), title: document.querySelector('#layoutPanel h2').textContent, gardens: document.querySelectorAll('#leList .le-garden').length, pill: !document.getElementById('lePill').hidden })""")
     check(tag + 'the button turns the map into a drawing of the ground: its own list on the left, its own panel on the right, the crop library and the plan’s panel put away',
           mode['on'] and mode['body'] == 'on' and mode['lib'] == 'none' and mode['side'] != 'none' and mode['insp'] == 'none' and mode['panel'] != 'none' and mode['season'] == 'none' and mode['pressed'] == 'true' and mode['gardens'] >= 1 and mode['pill'], mode)
@@ -564,9 +567,9 @@ def run(page, width):
     page.keyboard.press('Escape'); page.wait_for_timeout(60); page.keyboard.press('Escape'); page.wait_for_timeout(120)
     if js('LRFMapEdit.on()'):
         page.keyboard.press('Escape'); page.wait_for_timeout(120)
-    left = js("""({ on: LRFMapEdit.on(), body: document.body.dataset.layout || '', lib: getComputedStyle(document.getElementById('libList')).display, insp: getComputedStyle(document.getElementById('inspectorBody')).display, season: getComputedStyle(document.getElementById('mapSeasonToggle')).display,
+    left = js("""({ on: LRFMapEdit.on(), body: document.body.dataset.layout || '', lib: getComputedStyle(document.getElementById('libList')).display, insp: getComputedStyle(document.getElementById('inspectorBody')).display, season: document.querySelector('[data-hook=lens-menu]').getClientRects().length ? 'shown' : 'none',
       overlay: document.getElementById('mapEdit').childElementCount, pill: document.getElementById('lePill').hidden, legend: getComputedStyle(document.querySelector('.map-foot')).display })""")
-    check(tag + 'Escape, with nothing picked, leaves the mode: the crop library, the plan’s panel, the legend and Whole season are back and nothing of the editor is left on the map',
+    check(tag + 'Escape, with nothing picked, leaves the mode: the crop library, the plan’s panel, the legend and its heading’s menu are back and nothing of the editor is left on the map',
           not left['on'] and left['body'] == '' and left['lib'] != 'none' and left['insp'] != 'none' and left['season'] != 'none' and left['overlay'] == 0 and left['pill'] and left['legend'] != 'none', left)
     check(tag + 'after all of it, the plan is exactly the one that was opened', js('LRFApp.contentKey()') == key0 and js('T.digest()') == digest0)
     # the plan's own tools work again: a planting can be picked, and the bed panel leads into the mode
