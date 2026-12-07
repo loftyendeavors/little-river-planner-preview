@@ -1,15 +1,22 @@
-/* The map's words (issue #184): interactive preview of 5 cartographic label concepts + Claude 0.125 call-outs
- * and a true 2.5× Optical Magnifier Loupe at whole-farm zoom.
+/* The map's words (issue #184): interactive preview of 10 cartographic label concepts + Claude 0.125 call-outs
+ * and a true 2.6× Optical Magnifier Loupe at whole-farm zoom.
  *
- * Modes (switchable live on the Map toolbar when Labels is on):
- *   flags  — 45° Architectural Blueprint Flags + horizontal run brackets above vertical gardens, level in E–W beds
- *   pills  — Staggered In-Garden Horizontal Pills packed cleanly inside each garden footprint (zero wires, zero collisions)
- *   chips  — Compact horizontal 3-letter crop badges inside every bed & split-bed half (full details on hover)
- *   strip  — 100% pure aerial map + synchronized left-to-right bottom Bed Strip (cross-highlights 1:1 on hover)
- *   along  — Crisp -90° along-bed labels inside vertical beds & split halves + level in E–W beds
- *   claude — Original 0.125 call-outs preserved for instant side-by-side comparison on your own farm
+ * Round 2 (NEW row):
+ *   photos    — Circular Crop Photo Medallions on beds & contiguous runs (isotropic, zero text-rotation!)
+ *   riffle    — Tactile Vinyl-Crate Riffle: gliding across vertical beds fans the bed under cursor open horizontally
+ *   level     — 90° Leveled Horizontal Garden Blueprint Sheet with N → compass (stops fighting vertical bed geometry)
+ *   spotlight — Cross-Farm Crop Spotlight veil & horizontal callouts on bed OR Crop library hover
+ *   index     — Monocle Editorial Right-Rail Field Index synced 1:1 with a gallery-pure aerial map
  *
- * Plus independent `Loupe` toggle: true 2.6× optical magnifying glass at whole-farm zoom (replaces the wire circle).
+ * Round 1 (EARLIER row):
+ *   flags     — 45° Architectural Blueprint Flags + horizontal run brackets above vertical gardens
+ *   pills     — Staggered In-Garden Horizontal Pills packed cleanly inside each garden footprint
+ *   chips     — Compact horizontal 3-letter crop badges inside every bed & split-bed half
+ *   strip     — Pure aerial map + synchronized left-to-right bottom Bed Strip
+ *   along     — Crisp -90° along-bed labels inside vertical beds & split halves + level in E–W beds
+ *   claude    — Original 0.125 leader-line call-outs preserved for instant side-by-side comparison
+ *
+ * Plus independent `Loupe` toggle: true 2.6× optical magnifying glass at whole-farm zoom.
  * Read-only: reads the map as drawn and the plan as it is, and writes nothing to either.
  */
 (function (root) {
@@ -17,7 +24,14 @@
   const NS = 'http://www.w3.org/2000/svg', $ = id => document.getElementById(id);
   const RAIL = 4, MOST = 12, LENS = 44, LENS_MOST = 7, FAR = 2.4, LOUPE_FAR = 3.4, LOUPE_R = 102, LOUPE_Z = 2.6;
   const STYLE_KEY = 'lrf.map.labelStyle', LOUPE_KEY = 'lrf.map.loupe';
-  const MODES = [
+  const NEW_MODES = [
+    ['photos', 'Photos', 'Circular crop photo medallions on beds & contiguous runs'],
+    ['riffle', 'Riffle', 'Tactile vinyl-crate bed fan-out on hover'],
+    ['level', 'Level', '90° leveled horizontal garden blueprint sheet with compass'],
+    ['spotlight', 'Spotlight', 'Cross-farm crop spotlight veil on bed or Crop library hover'],
+    ['index', 'Index', 'Monocle editorial right-rail field index synced 1:1 with the map']
+  ];
+  const OLD_MODES = [
     ['flags', 'Flags', '45° architectural header flags + run brackets above beds'],
     ['pills', 'Pills', 'Staggered horizontal pills packed inside each garden'],
     ['chips', 'Chips', 'Compact horizontal crop-code badges in every bed & split half'],
@@ -25,17 +39,21 @@
     ['along', 'Along', 'Rotated along-bed crop names inside vertical beds & split halves'],
     ['claude', 'Claude', 'Original 0.125 leader-line call-outs for comparison']
   ];
-  let mode = 'flags', loupeOn = true;
+  const ALL_MODES = [...NEW_MODES, ...OLD_MODES];
+  let mode = 'photos', loupeOn = true;
   try {
     const savedMode = root.localStorage.getItem(STYLE_KEY);
-    if (MODES.some(([k]) => k === savedMode)) mode = savedMode;
+    if (ALL_MODES.some(([k]) => k === savedMode)) mode = savedMode;
     const savedLoupe = root.localStorage.getItem(LOUPE_KEY);
     if (savedLoupe === '0' || savedLoupe === '1') loupeOn = savedLoupe === '1';
   } catch (_) { /* a browser that keeps nothing uses defaults */ }
 
-  let map, host, layer, list, lens, switcher, stripEl, loupeEl, words, wordsSm, App;
+  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, words, wordsSm, App;
   let pointer = null, raf = 0, ROW = 24, pressed = false;
-  let stripHover = false, stripGardenId = null, stripHotBedId = null, stripHotCrop = null;
+  let stripHover = false, stripGardenId = null, stripHotBedId = null, stripHotCrop = null, lastStripKey = '';
+  let levelHover = false, levelGardenId = null, levelHotBedId = null, levelDismissedId = null, lastLvlKey = '';
+  let idxHotBeds = new Set(), idxHotGardenId = null, idxHotCrop = null, lastIdxKey = '';
+  let libSpot = null, lastMedKey = '';
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hit = (a, b, m = 2) => a.l < b.r + m && b.l < a.r + m && a.t < b.b + m && b.t < a.b + m;
@@ -82,10 +100,10 @@
     return clean.slice(0, 3).toUpperCase();
   }
 
-  // Safe UI obstacle rects inside #map so titles and cards never collide with toolbars, scale, or bottom legend
+  // Safe UI obstacle rects inside #map so titles, medallions, flags, and cards never collide with UI chrome
   function uiObstacles(M) {
     const out = [];
-    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip']) {
+    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-index', '.co-level']) {
       const el = document.querySelector(sel);
       if (!el || el.hidden || (!el.offsetWidth && !el.offsetHeight)) continue;
       const r = el.getBoundingClientRect();
@@ -93,6 +111,51 @@
       out.push({ l: r.left - M.left, t: r.top - M.top, r: r.right - M.left, b: r.bottom - M.top });
     }
     return out;
+  }
+
+  // Resolve local or remote thumbnail photo for a variety / crop via LRFThumbs
+  function thumbUrl(cropId, varietyId) {
+    const T = root.LRFThumbs;
+    if (!T) return '';
+    if (varietyId) {
+      const u = T.get(varietyId) || T.remoteOf(varietyId);
+      if (u) return u;
+    }
+    if (cropId) {
+      const u = T.forCrop(cropId);
+      if (u) return u;
+      const plan = App.state.plan;
+      if (plan && plan.varieties) {
+        const v = plan.varieties.find(x => String(x.cropId) === String(cropId) && x.active !== false && !x.deleted && T.has(x.id));
+        if (v) return T.get(v.id) || T.remoteOf(v.id) || '';
+      }
+    }
+    return '';
+  }
+
+  // Proportional filled + empty segments along a bed's primary axis (for Riffle & Level)
+  function bedSegments(b) {
+    const up = b.up;
+    const start = up ? b.box.t : b.box.l;
+    const total = Math.max(1, up ? b.box.h : b.box.w);
+    if (!b.fills.length) return [{ empty: true, frac: 1, crop: 'Empty', variety: '', fill: '', cropId: '', varietyId: '', plantingId: '' }];
+    const sorted = [...b.fills].sort((a, c) => up ? a.box.t - c.box.t : a.box.l - c.box.l);
+    const segs = [];
+    let cursor = start;
+    for (const f of sorted) {
+      const s0 = Math.max(cursor, up ? f.box.t : f.box.l);
+      const s1 = Math.min(start + total, up ? f.box.b : f.box.r);
+      if (s0 - cursor > total * 0.06) {
+        segs.push({ empty: true, frac: (s0 - cursor) / total, crop: 'Empty', variety: '', fill: '', cropId: '', varietyId: '', plantingId: '' });
+      }
+      const len = Math.max(total * 0.06, s1 - s0);
+      segs.push({ empty: false, frac: len / total, crop: f.crop, variety: f.variety, fill: f.fill, cropId: f.cropId, varietyId: f.varietyId, plantingId: f.plantingId });
+      cursor = Math.max(cursor, s1);
+    }
+    if (start + total - cursor > total * 0.06) {
+      segs.push({ empty: true, frac: (start + total - cursor) / total, crop: 'Empty', variety: '', fill: '', cropId: '', varietyId: '', plantingId: '' });
+    }
+    return segs;
   }
 
   // ── the map as drawn, in the map's own screen space ──
@@ -112,11 +175,27 @@
       const fills = [...el.querySelectorAll('.bed-fill')].map(f => {
         if (f.dataset.planting) {
           const p = plOf.get(String(f.dataset.planting)), r = p && eng.calc(p);
-          return r ? { box: rel(f.getBoundingClientRect()), fill: f.getAttribute('fill') || '', crop: r.c.name, variety: r.c.vname || '' } : null;
+          return r ? {
+            box: rel(f.getBoundingClientRect()),
+            fill: f.getAttribute('fill') || '',
+            crop: r.c.name,
+            cropId: String(p.cropId || r.c.id || ''),
+            variety: r.c.vname || '',
+            varietyId: String(p.varietyId || ''),
+            plantingId: String(p.id)
+          } : null;
         }
         if (f.dataset.crop) {
           const c = eng.crop(f.dataset.crop);
-          return c ? { box: rel(f.getBoundingClientRect()), fill: f.getAttribute('fill') || '', crop: c.name, variety: '' } : null;
+          return c ? {
+            box: rel(f.getBoundingClientRect()),
+            fill: f.getAttribute('fill') || '',
+            crop: c.name,
+            cropId: String(c.id),
+            variety: '',
+            varietyId: '',
+            plantingId: ''
+          } : null;
         }
         return null;
       }).filter(Boolean);
@@ -189,7 +268,7 @@
     return `<li class="co-row${lit ? ' on' : ''}${it.empty ? ' co-blank' : ''}">${sw}${num}<span class="co-crop">${name}</span><span class="co-var">${esc(it.variety || '')}</span></li>`;
   }
 
-  // Group contiguous beds sharing the same crop (for clean Flags brackets & Pills summaries even when varieties differ)
+  // Group contiguous beds sharing the same crop (for clean Flags brackets, Pills, and Photos runs)
   function cropRuns(G) {
     const plain = G.beds.filter(x => !x.cells);
     const up = plain.filter(b => b.up).length >= plain.length / 2;
@@ -202,7 +281,8 @@
       const near = last && (up ? b.box.l - last.box.r < last.box.w * 1.6 && Math.abs(b.box.cy - last.box.cy) < last.box.h * 0.3
         : b.box.t - last.box.b < last.box.h * 1.6 && Math.abs(b.box.cx - last.box.cx) < last.box.w * 0.3);
       if (cur && cur.k === k && near) { cur.beds.push(b); continue; }
-      cur = { kind: 'beds', k, beds: [b], up, empty: !k, crop: k || 'Empty', fill: b.fills[0] ? b.fills[0].fill : '' };
+      const f0 = b.fills[0];
+      cur = { kind: 'beds', k, beds: [b], up, empty: !k, crop: k || 'Empty', cropId: f0 ? f0.cropId : '', varietyId: f0 ? f0.varietyId : '', fill: f0 ? f0.fill : '' };
       out.push(cur);
     }
     for (const it of out) {
@@ -210,6 +290,19 @@
       it.num = long ? '' : ns.length === 1 ? ns[0] : nn.every((x, i) => Number.isFinite(x) && (!i || x === nn[i - 1] + 1)) ? `${ns[0]}–${ns[ns.length - 1]}` : ns.join(', ');
     }
     return out;
+  }
+
+  // Pick dominant visible garden (for Strip & Level modes)
+  function pickFocusedGarden(gardens, over, stickyHover, stickyId, W, Hh, soilOnly) {
+    const valid = g => g && (!soilOnly || !g.beds.some(b => b.cells));
+    if (over && valid(over)) return over;
+    if (stickyHover && stickyId && valid(gardens.get(stickyId))) return gardens.get(stickyId);
+    const visible = [...gardens.values()].filter(g => valid(g) && g.box.r > 0 && g.box.l < W && g.box.b > 0 && g.box.t < Hh);
+    if (visible.length === 1) return visible[0];
+    const big = visible
+      .filter(g => g.box.w > W * 0.28 || g.box.h > Hh * 0.42)
+      .sort((a, b) => (b.box.w * b.box.h) - (a.box.w * a.box.h));
+    return big[0] || null;
   }
 
   // Draw crisp horizontal labels inside horizontal (E–W) planting segments (including split-bed halves)
@@ -241,7 +334,7 @@
     const up = plain.filter(b => b.up).length >= plain.length / 2;
     let s = '';
     for (const b of plain) {
-      const isHot = (hot && hot.b === b) || (stripHotBedId && stripHotBedId === b.id);
+      const isHot = (hot && hot.b === b) || stripHotBedId === b.id || levelHotBedId === b.id || idxHotBeds.has(b.id);
       const x = up ? b.box.cx : b.box.l - 9;
       const y = up ? b.box.t - 6.5 : b.box.cy;
       const nb = { l: x - 9, r: x + 9, t: y - 7, b: y + 7 };
@@ -266,6 +359,366 @@
     return s;
   }
 
+  // ── IDEA 6 (NEW): Circular Crop Photo Medallions on beds & contiguous runs ──
+  function renderPhotos(gardens, hot, obstacles, W, Hh, ox, oy) {
+    const candidates = [];
+    for (const G of gardens.values()) {
+      if (G.box.r < 0 || G.box.l > W || G.box.b < 0 || G.box.t > Hh) continue;
+      const pitch = gardenPitch(G);
+      // 1. Split beds (2+ fills inside one bed): give each half/segment its own medallion
+      for (const b of G.beds) {
+        if (b.cells || b.fills.length <= 1) continue;
+        for (const f of b.fills) {
+          if (f.box.w < 13 || f.box.h < 20) continue;
+          candidates.push({
+            id: `f:${b.id}:${f.plantingId || f.cropId}`,
+            x: f.box.cx, y: f.box.cy,
+            crop: f.crop, cropId: f.cropId, varietyId: f.varietyId, fill: f.fill,
+            count: 1,
+            hot: !!(hot && hot.b === b && (!hot.f || hot.f === f))
+          });
+        }
+      }
+      // 2. Single-fill soil beds grouped into contiguous same-crop runs
+      const singles = G.beds.filter(b => !b.cells && b.fills.length === 1);
+      const up = singles.filter(b => b.up).length >= singles.length / 2;
+      singles.sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+      const runs = [];
+      let cur = null;
+      for (const b of singles) {
+        const f = b.fills[0], k = f.cropId || f.crop;
+        const last = cur && cur.beds[cur.beds.length - 1];
+        const near = last && (up ? b.box.l - last.box.r < last.box.w * 1.6 && Math.abs(b.box.cy - last.box.cy) < last.box.h * 0.3
+          : b.box.t - last.box.b < last.box.h * 1.6 && Math.abs(b.box.cx - last.box.cx) < last.box.w * 0.3);
+        if (cur && cur.k === k && near) { cur.beds.push(b); continue; }
+        cur = { k, f, beds: [b] };
+        runs.push(cur);
+      }
+      let stagger = 0;
+      for (const run of runs) {
+        const u = union(run.beds), uw = u.r - u.l, uh = u.b - u.t;
+        if (run.beds.length >= 2) {
+          if (uw < 20 && uh < 20) continue;
+          candidates.push({
+            id: `r:${run.beds[0].id}:${run.beds.length}`,
+            x: (u.l + u.r) / 2, y: (u.t + u.b) / 2,
+            crop: run.f.crop, cropId: run.f.cropId, varietyId: run.f.varietyId, fill: run.f.fill,
+            count: run.beds.length,
+            hot: !!(hot && run.beds.includes(hot.b))
+          });
+        } else {
+          const b = run.beds[0], f = run.f;
+          if (f.box.w < 12 || f.box.h < 20) continue;
+          let y = f.box.cy, x = f.box.cx;
+          if (b.up && pitch < 30 && f.box.h >= 78) {
+            const frac = [0.28, 0.50, 0.72][stagger % 3];
+            y = Math.max(f.box.t + 15, Math.min(f.box.b - 15, f.box.t + f.box.h * frac));
+            stagger++;
+          } else if (!b.up && pitch < 30 && f.box.w >= 78) {
+            const frac = [0.28, 0.50, 0.72][stagger % 3];
+            x = Math.max(f.box.l + 15, Math.min(f.box.r - 15, f.box.l + f.box.w * frac));
+            stagger++;
+          }
+          candidates.push({
+            id: `b:${b.id}`,
+            x, y,
+            crop: f.crop, cropId: f.cropId, varietyId: f.varietyId, fill: f.fill,
+            count: 1,
+            hot: !!(hot && hot.b === b)
+          });
+        }
+      }
+    }
+
+    // Prioritize multi-bed runs first, then reject overlaps and UI chrome collisions
+    candidates.sort((a, b) => b.count - a.count);
+    const placed = [], kept = [];
+    for (const c of candidates) {
+      const mb = { l: c.x - 13, r: c.x + 13, t: c.y - 13, b: c.y + 13 };
+      if (mb.l < 6 || mb.r > W - 6 || mb.t < 6 || mb.b > Hh - 54) continue;
+      if (obstacles.some(o => hit(mb, o, 2)) || placed.some(p => hit(mb, p, 2))) continue;
+      placed.push(mb);
+      kept.push({ ...c, url: thumbUrl(c.cropId, c.varietyId) });
+    }
+
+    const key = kept.map(k => `${k.id}@${Math.round(ox + k.x)},${Math.round(oy + k.y)},${k.count},${k.url ? k.url.length : 0}`).join('|');
+    if (key !== lastMedKey) {
+      lastMedKey = key;
+      medallionsEl.innerHTML = kept.map(m => {
+        const init = (m.crop || '?').trim().slice(0, 1).toUpperCase();
+        const dark = lum(m.fill) > 0.21;
+        const inner = m.url
+          ? `<img class="co-med-img" src="${esc(m.url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(m.fill || '#5b7f64')}" data-dark="${dark ? '1' : '0'}">`
+          : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(m.fill || '#5b7f64')}">${esc(init)}</span>`;
+        const cnt = m.count > 1 ? `<span class="co-med-cnt">×${m.count}</span>` : '';
+        return `<div class="co-med${m.hot ? ' hot' : ''}" data-med-id="${esc(m.id)}" style="left:${(ox + m.x).toFixed(1)}px;top:${(oy + m.y).toFixed(1)}px">${inner}${cnt}</div>`;
+      }).join('');
+    } else {
+      const hotSet = new Set(kept.filter(k => k.hot).map(k => k.id));
+      for (const node of medallionsEl.querySelectorAll('.co-med')) {
+        node.classList.toggle('hot', hotSet.has(node.dataset.medId));
+      }
+    }
+    medallionsEl.hidden = !kept.length;
+  }
+
+  // ── IDEA 7 (NEW): Tactile Vinyl-Crate Riffle (in-place bed fan-out on hover) ──
+  function renderRiffle(hot, gardens, obstacles, W, Hh, ox, oy) {
+    if (!hot || !hot.b || hot.b.cells || !hot.b.up || pressed) {
+      riffleEl.hidden = true;
+      return false;
+    }
+    const b = hot.b, G = gardens.get(b.garden), segs = bedSegments(b);
+    const rw = 156, headH = 23;
+    const rx = Math.max(8, Math.min(W - rw - 8, b.box.cx - rw / 2));
+    const topMin = obstacles.reduce((y, o) => (o.r > rx - 4 && o.l < rx + rw + 4 && o.t < 130 ? Math.max(y, o.b + 6) : y), 10);
+    const maxH = Math.max(96, Hh - topMin - 72);
+    const bodyH = Math.max(b.box.h, segs.length * 40, 68);
+    const rh = Math.min(maxH, bodyH + headH);
+    const idealTop = b.box.h >= bodyH ? b.box.t - headH : b.box.cy - rh / 2;
+    const ry = Math.max(topMin, Math.min(Hh - rh - 72, idealTop));
+
+    const segHtml = segs.map(seg => {
+      const fl = Math.max(0.18, seg.frac).toFixed(3);
+      if (seg.empty) return `<div class="co-rif-seg empty" style="flex:${fl}"><b>Empty</b><span>open bed</span></div>`;
+      const ink = lum(seg.fill) > 0.21 ? '#13241c' : '#ffffff';
+      return `<div class="co-rif-seg" style="flex:${fl};background:${esc(seg.fill)};color:${ink}"><b>${esc(seg.crop)}</b>${seg.variety ? `<span>${esc(seg.variety)}</span>` : ''}</div>`;
+    }).join('');
+    riffleEl.innerHTML = `<div class="co-rif-head"><span>Bed ${esc(b.n)}</span><small>${esc(G ? G.name : '')}</small></div><div class="co-rif-body">${segHtml}</div>`;
+    riffleEl.style.left = (ox + rx).toFixed(1) + 'px';
+    riffleEl.style.top = (oy + ry).toFixed(1) + 'px';
+    riffleEl.style.height = Math.round(rh) + 'px';
+    riffleEl.hidden = false;
+    return true;
+  }
+
+  // ── IDEA 9 (NEW): 90° Leveled Horizontal Garden Blueprint Sheet ──
+  function renderLevel(G, hot) {
+    if (!G || G.beds.some(b => b.cells)) {
+      levelEl.hidden = true;
+      lastLvlKey = '';
+      return '';
+    }
+    levelGardenId = String(G.g.id);
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+    const litId = levelHotBedId || (hot && hot.b && hot.b.id) || '';
+
+    const key = levelGardenId + '|' + (up ? 'U' : 'H') + '|' + ordered.map(b => b.id + ':' + b.fills.map(f => f.cropId + f.variety + f.fill).join(',')).join(';');
+    if (key !== lastLvlKey) {
+      lastLvlKey = key;
+      const compass = up ? 'S ← · → N · 90° leveled' : 'W ← · → E · level';
+      const rowsHtml = ordered.map(b => {
+        // 90° clockwise rotation of a North-up vertical garden places Bed 1 (West) at top and North at right (S → N)
+        const segs = up ? bedSegments(b).reverse() : bedSegments(b);
+        const bar = segs.map(seg => {
+          const fl = Math.max(0.12, seg.frac).toFixed(3);
+          if (seg.empty) return `<span class="co-lvl-seg empty" style="flex:${fl}">Empty</span>`;
+          const ink = lum(seg.fill) > 0.21 ? '#13241c' : '#ffffff';
+          const lbl = seg.variety ? `${seg.crop} · ${seg.variety}` : seg.crop;
+          return `<span class="co-lvl-seg" data-lvl-planting="${esc(seg.plantingId)}" style="flex:${fl};background:${esc(seg.fill)};color:${ink}">${esc(lbl)}</span>`;
+        }).join('');
+        return `<button type="button" class="co-lvl-row${litId === b.id ? ' hot' : ''}" data-lvl-bed="${esc(b.id)}"><span class="co-lvl-num">${esc(b.n)}</span><span class="co-lvl-bar">${bar}</span></button>`;
+      }).join('');
+      levelEl.innerHTML = `<div class="co-lvl-head"><div class="co-lvl-title"><b>${esc(G.name)}</b><span class="co-lvl-compass">${compass}</span></div><button type="button" class="co-lvl-close" data-lvl-close="1" title="Close leveled sheet" aria-label="Close">×</button></div><div class="co-lvl-rows">${rowsHtml}</div>`;
+    } else {
+      for (const row of levelEl.querySelectorAll('.co-lvl-row')) {
+        row.classList.toggle('hot', row.dataset.lvlBed === litId);
+      }
+    }
+    levelEl.hidden = false;
+
+    let ring = '';
+    if (levelHotBedId) {
+      const target = ordered.find(b => b.id === levelHotBedId);
+      if (target) ring += `<rect class="co-hot-ring" x="${(target.box.l - 1.5).toFixed(1)}" y="${(target.box.t - 1.5).toFixed(1)}" width="${(target.box.w + 3).toFixed(1)}" height="${(target.box.h + 3).toFixed(1)}" rx="3"/>`;
+    }
+    return ring;
+  }
+
+  // ── IDEA 10 (NEW): Cross-Farm Crop Spotlight Veil & Horizontal Pills ──
+  function drawSpotlight(gardens, beds, hot, obstacles, W, Hh) {
+    const target = libSpot && libSpot.cropId
+      ? { cropId: libSpot.cropId, varietyId: libSpot.varietyId || '' }
+      : (hot && hot.cropId ? { cropId: hot.cropId, varietyId: '' } : null);
+
+    if (!target) {
+      spotHintEl.innerHTML = '<span>Hover any bed or Crop library row to spotlight a crop across the farm</span>';
+      spotHintEl.hidden = false;
+      return '';
+    }
+
+    const eng = App.state.engine;
+    const matchedFills = [], matchedBeds = new Set(), matchedGardens = new Set();
+    let cropName = '', varietyName = '', color = '';
+
+    for (const b of beds) {
+      for (const f of b.fills) {
+        if (f.cropId !== target.cropId) continue;
+        if (target.varietyId && f.varietyId !== target.varietyId) continue;
+        matchedFills.push({ b, f });
+        matchedBeds.add(b.id);
+        matchedGardens.add(b.garden);
+        if (!cropName) cropName = f.crop;
+        if (!varietyName && target.varietyId && f.variety) varietyName = f.variety;
+        if (!color && f.fill) color = f.fill;
+      }
+    }
+
+    if (!cropName && eng) {
+      const c = eng.crop(target.cropId);
+      if (c) { cropName = c.name; color = color || eng.cropColor(c); }
+      if (target.varietyId && App.state.plan && App.state.plan.varieties) {
+        const v = App.state.plan.varieties.find(x => String(x.id) === String(target.varietyId));
+        if (v) varietyName = v.name;
+      }
+    }
+    const labelTitle = varietyName ? `${cropName} · ${varietyName}` : (cropName || 'Crop');
+
+    if (!matchedFills.length) {
+      spotHintEl.innerHTML = `<i class="co-spot-dot" style="background:${esc(color || '#6d8a74')}"></i><span>${esc(labelTitle)} · not in the ground on this date</span>`;
+      spotHintEl.hidden = false;
+      return `<rect class="co-spot-veil" x="0" y="0" width="${W}" height="${Hh}"/>`;
+    }
+
+    let cutouts = '', rings = '';
+    for (const { b, f } of matchedFills) {
+      const pad = b.cells ? 1.5 : 2.5;
+      cutouts += `<rect x="${(f.box.l - pad).toFixed(1)}" y="${(f.box.t - pad).toFixed(1)}" width="${(f.box.w + pad * 2).toFixed(1)}" height="${(f.box.h + pad * 2).toFixed(1)}" rx="3" fill="#000000"/>`;
+      rings += `<rect class="co-hot-ring" x="${(f.box.l - 1.5).toFixed(1)}" y="${(f.box.t - 1.5).toFixed(1)}" width="${(f.box.w + 3).toFixed(1)}" height="${(f.box.h + 3).toFixed(1)}" rx="3"/>`;
+    }
+
+    // Place greedy non-overlapping horizontal callout pills for each matching cluster per garden
+    let pills = '';
+    const placedPills = [];
+    for (const gid of matchedGardens) {
+      const G = gardens.get(gid);
+      if (!G || G.box.r < 0 || G.box.l > W || G.box.b < 0 || G.box.t > Hh) continue;
+      const gBeds = G.beds.filter(b => matchedBeds.has(b.id));
+      if (!gBeds.length) continue;
+      // Split into contiguous clusters within the garden
+      const up = gBeds.filter(b => b.up).length >= gBeds.length / 2;
+      const sorted = [...gBeds].sort((a, b) => up ? a.box.cx - b.box.cx : a.box.cy - b.box.cy);
+      const clusters = [];
+      let cur = null;
+      for (const b of sorted) {
+        const last = cur && cur[cur.length - 1];
+        const near = last && (up ? b.box.l - last.box.r < Math.max(last.box.w * 2, 18) : b.box.t - last.box.b < Math.max(last.box.h * 2, 18));
+        if (cur && near) cur.push(b); else { cur = [b]; clusters.push(cur); }
+      }
+      for (const cl of clusters) {
+        const u = union(cl), cx = (u.l + u.r) / 2, cy = (u.t + u.b) / 2;
+        const ns = cl.map(b => b.n).filter(x => x && x.length <= 4);
+        const nn = ns.map(Number);
+        const numTxt = !ns.length ? '' : ns.length === 1 ? ns[0] : nn.every((x, i) => Number.isFinite(x) && (!i || x === nn[i - 1] + 1)) ? `${ns[0]}–${ns[ns.length - 1]}` : '';
+        const vars = [...new Set(cl.flatMap(b => b.fills.filter(f => f.cropId === target.cropId).map(f => f.variety)).filter(Boolean))];
+        const detail = matchedGardens.size > 1
+          ? `${G.name}${numTxt ? ' · ' + numTxt : ''}`
+          : (vars.length === 1 ? `${numTxt ? numTxt + ' · ' : ''}${vars[0]}` : `${G.name}${numTxt ? ' · ' + numTxt : ''}`);
+        const txt = cl.length > 1 ? `${detail} ×${cl.length}` : detail;
+        const tw = Math.min(width(txt, 'co-pill-text') + 20, 210);
+        const tries = [
+          [cx - tw / 2, u.t - 24],
+          [cx - tw / 2, u.b + 6],
+          [u.r + 8, cy - 9.5],
+          [u.l - tw - 8, cy - 9.5],
+          [cx - tw / 2, cy - 9.5]
+        ];
+        for (const [rawX, rawY] of tries) {
+          const px = Math.max(8, Math.min(W - tw - 8, rawX));
+          const py = Math.max(8, Math.min(Hh - 96, rawY));
+          const pb = { l: px, r: px + tw, t: py, b: py + 19 };
+          if (obstacles.some(o => hit(pb, o, 3)) || placedPills.some(o => hit(pb, o, 3))) continue;
+          placedPills.push(pb);
+          pills += `<rect class="co-pill-box" x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${tw.toFixed(1)}" height="19" rx="4"/>`;
+          pills += `<circle cx="${(px + 8).toFixed(1)}" cy="${(py + 9.5).toFixed(1)}" r="3.4" fill="${esc(color || '#6d8a74')}"/>`;
+          pills += `<text class="co-pill-text" x="${(px + 15).toFixed(1)}" y="${(py + 9.5).toFixed(1)}">${esc(txt)}</text>`;
+          break;
+        }
+      }
+    }
+
+    spotHintEl.innerHTML = `<i class="co-spot-dot" style="background:${esc(color || '#6d8a74')}"></i><span>${esc(labelTitle)} · ${matchedBeds.size} ${matchedBeds.size === 1 ? 'bed' : 'beds'} across ${matchedGardens.size} ${matchedGardens.size === 1 ? 'garden' : 'gardens'}</span>`;
+    spotHintEl.hidden = false;
+    return `<defs><mask id="coSpotMask"><rect x="0" y="0" width="${W}" height="${Hh}" fill="#ffffff"/>${cutouts}</mask></defs><rect class="co-spot-veil" x="0" y="0" width="${W}" height="${Hh}" mask="url(#coSpotMask)"/>${rings}${pills}`;
+  }
+
+  // ── IDEA 11 (NEW): Monocle / Editorial Right-Rail Field Index ──
+  function renderIndex(gardens, hot, W, Hh) {
+    const visArea = g => {
+      const x0 = Math.max(0, g.box.l), x1 = Math.min(W, g.box.r);
+      const y0 = Math.max(0, g.box.t), y1 = Math.min(Hh, g.box.b);
+      return Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+    };
+    const visible = [...gardens.values()]
+      .filter(g => g.beds.length && visArea(g) > 100)
+      .sort((a, b) => visArea(b) - visArea(a));
+
+    if (!visible.length) {
+      indexEl.hidden = true;
+      lastIdxKey = '';
+      return '';
+    }
+
+    const sections = visible.map(G => ({ G, items: lines(G) }));
+    const key = sections.map(sec => sec.G.g.id + ':' + sec.items.map(it => `${it.kind}|${it.num || it.count}|${it.crop}|${it.variety}`).join(',')).join(';');
+    const hotBedId = hot && hot.b ? hot.b.id : '';
+    const hotCrop = hot && hot.crop ? hot.crop : '';
+
+    if (key !== lastIdxKey) {
+      lastIdxKey = key;
+      const totalBeds = visible.reduce((a, G) => a + G.beds.length, 0);
+      const bodyHtml = sections.map(({ G, items }) => {
+        const isCells = G.beds.some(b => b.cells);
+        const rows = items.map(it => {
+          const bedIds = it.beds.map(b => b.id).join(',');
+          const sw = `<i class="co-idx-sw${it.fill ? '' : ' none'}"${it.fill ? ` style="background:${esc(it.fill)}"` : ''}></i>`;
+          const num = it.kind === 'cells' ? `×${it.count}` : (it.num || '·');
+          const txt = it.variety ? `<b>${esc(it.crop)}</b> <span>${esc(it.variety)}</span>` : `<b>${esc(it.crop)}</b>`;
+          const lit = (hotBedId && it.beds.some(b => b.id === hotBedId) && (it.kind !== 'cells' || hotCrop === it.crop)) ||
+            (idxHotBeds.size && it.beds.some(b => idxHotBeds.has(b.id)) && (it.kind !== 'cells' || idxHotCrop === it.crop));
+          return `<button type="button" class="co-idx-row${lit ? ' hot' : ''}" data-idx-beds="${esc(bedIds)}" data-idx-garden="${esc(G.g.id)}"${it.kind === 'cells' ? ` data-idx-crop="${esc(it.crop)}"` : ''}>${sw}<span class="co-idx-num">${esc(num)}</span><span class="co-idx-txt">${txt}</span></button>`;
+        }).join('');
+        return `<button type="button" class="co-idx-g" data-idx-zoom="${esc(G.g.id)}" title="Zoom to ${esc(G.name)}"><span>${esc(G.name)}</span><span>${isCells ? `${items.reduce((a, x) => a + (x.count || 0), 0)} spaces` : `${G.beds.length} beds`}</span></button>${rows}`;
+      }).join('');
+      const prevBody = indexEl.querySelector('.co-idx-body');
+      const prevScroll = prevBody ? prevBody.scrollTop : 0;
+      indexEl.innerHTML = `<div class="co-idx-head"><b>Field Index</b><small>${visible.length} ${visible.length === 1 ? 'garden' : 'gardens'} · ${totalBeds} beds</small></div><div class="co-idx-body">${bodyHtml}</div>`;
+      const newBody = indexEl.querySelector('.co-idx-body');
+      if (newBody && prevScroll) newBody.scrollTop = prevScroll;
+    } else {
+      for (const row of indexEl.querySelectorAll('.co-idx-row')) {
+        const ids = (row.dataset.idxBeds || '').split(',').filter(Boolean);
+        const rc = row.dataset.idxCrop || '';
+        const byMap = !!hotBedId && ids.includes(hotBedId) && (!rc || rc === hotCrop);
+        const byIdx = idxHotBeds.size > 0 && ids.some(id => idxHotBeds.has(id)) && (!rc || rc === idxHotCrop);
+        row.classList.toggle('hot', byMap || byIdx);
+      }
+    }
+    indexEl.hidden = false;
+
+    // Cross-highlight hovered Field Index row directly on the aerial map
+    let ring = '';
+    if (idxHotBeds.size) {
+      if (idxHotCrop && idxHotGardenId) {
+        const G = gardens.get(idxHotGardenId);
+        const hitItem = G && lines(G).find(it => it.kind === 'cells' && it.crop === idxHotCrop);
+        if (hitItem && hitItem.boxes) {
+          for (const bx of hitItem.boxes) ring += `<rect class="co-hot-ring" x="${(bx.l - 1).toFixed(1)}" y="${(bx.t - 1).toFixed(1)}" width="${(bx.w + 2).toFixed(1)}" height="${(bx.h + 2).toFixed(1)}" rx="2"/>`;
+        }
+      } else {
+        for (const G of visible) {
+          for (const b of G.beds) {
+            if (!idxHotBeds.has(b.id)) continue;
+            ring += `<rect class="co-hot-ring" x="${(b.box.l - 1.5).toFixed(1)}" y="${(b.box.t - 1.5).toFixed(1)}" width="${(b.box.w + 3).toFixed(1)}" height="${(b.box.h + 3).toFixed(1)}" rx="3"/>`;
+          }
+        }
+      }
+    }
+    return ring;
+  }
+
   // ── IDEA 1: 45° Architectural Blueprint Flags + horizontal run brackets ──
   function drawFlags(G, hot, others, obstacles, W, Hh, deep) {
     let s = drawHorizontalSegments(G, deep);
@@ -279,7 +732,6 @@
       return { s, sideUsed: null };
     }
     const b = G.box;
-    // Skip flags for gardens peeking mostly off-screen or behind the bottom legend
     if (b.t > Hh - 90 || b.b < 70) return { s, sideUsed: null };
     const bandBlocked = (y0, y1) => {
       if (y0 < 6 || y1 > Hh - 56) return true;
@@ -449,7 +901,6 @@
     list.style.left = (M.left - Hs.left + left) + 'px';
     list.style.top = (M.top - Hs.top + top) + 'px';
 
-    // Orange highlight outline around matching containers (zero wires!)
     let ring = '';
     if (litCrop) {
       const hitItem = its.find(it => it.crop === litCrop);
@@ -464,28 +915,37 @@
 
   // ── IDEA 4: Docked Synchronized Bottom Bed Strip ──
   function renderStrip(G, hot) {
-    if (!G) { stripEl.hidden = true; return ''; }
+    if (!G) { stripEl.hidden = true; lastStripKey = ''; return ''; }
     stripGardenId = String(G.g.id);
     const isCells = G.beds.some(b => b.cells);
     const items = isCells ? lines(G).filter(it => it.kind === 'cells') : [...G.beds].sort((a, b) => (a.up ? a.box.cx - b.box.cx : a.box.cy - b.box.cy));
-    let cellsHtml = '';
-    if (isCells) {
-      const litCrop = stripHotCrop || (hot && hot.crop) || '';
-      cellsHtml = items.map(it => `<button type="button" class="co-strip-cell${litCrop === it.crop ? ' hot' : ''}" data-strip-crop="${esc(it.crop)}"><div class="co-strip-top"><span class="co-strip-num">×${it.count}</span><i class="co-sw" style="background:${esc(it.fill || '#ccc')}"></i></div><span class="co-strip-crop">${esc(it.crop)}</span><span class="co-strip-var">${esc(it.variety || '—')}</span></button>`).join('');
+    const litCrop = stripHotCrop || (hot && hot.crop) || '';
+    const litId = stripHotBedId || (hot && hot.b && hot.b.id) || '';
+    const key = stripGardenId + '|' + (isCells ? items.map(it => it.crop + it.count).join(',') : items.map(b => b.id + ':' + b.fills.map(f => f.crop + f.variety).join('/')).join(','));
+
+    if (key !== lastStripKey) {
+      lastStripKey = key;
+      let cellsHtml = '';
+      if (isCells) {
+        cellsHtml = items.map(it => `<button type="button" class="co-strip-cell${litCrop === it.crop ? ' hot' : ''}" data-strip-crop="${esc(it.crop)}"><div class="co-strip-top"><span class="co-strip-num">×${it.count}</span><i class="co-sw" style="background:${esc(it.fill || '#ccc')}"></i></div><span class="co-strip-crop">${esc(it.crop)}</span><span class="co-strip-var">${esc(it.variety || '—')}</span></button>`).join('');
+      } else {
+        cellsHtml = items.map(b => {
+          const crops = [...new Set(b.fills.map(f => f.crop))], vars = [...new Set(b.fills.map(f => f.variety).filter(Boolean))];
+          const cropTxt = crops.length ? crops.join(' / ') : 'Empty';
+          const varTxt = crops.length === 1 && vars.length ? vars.join(', ') : (crops.length > 1 ? 'split bed' : '—');
+          const fill = b.fills[0] ? b.fills[0].fill : '';
+          return `<button type="button" class="co-strip-cell${litId === b.id ? ' hot' : ''}" data-strip-bed="${esc(b.id)}"><div class="co-strip-top"><span class="co-strip-num">${esc(b.n)}</span><i class="co-sw${fill ? '' : ' co-none'}"${fill ? ` style="background:${esc(fill)}"` : ''}></i></div><span class="co-strip-crop">${esc(cropTxt)}</span><span class="co-strip-var">${esc(varTxt)}</span></button>`;
+        }).join('');
+      }
+      stripEl.innerHTML = `<div class="co-strip-head"><b>${esc(G.name)}</b><small>${items.length} ${isCells ? 'crops' : 'beds'} · hover to highlight, click to inspect</small></div><div class="co-strip-row">${cellsHtml}</div>`;
     } else {
-      const litId = stripHotBedId || (hot && hot.b && hot.b.id) || '';
-      cellsHtml = items.map(b => {
-        const crops = [...new Set(b.fills.map(f => f.crop))], vars = [...new Set(b.fills.map(f => f.variety).filter(Boolean))];
-        const cropTxt = crops.length ? crops.join(' / ') : 'Empty';
-        const varTxt = crops.length === 1 && vars.length ? vars.join(', ') : (crops.length > 1 ? 'split bed' : '—');
-        const fill = b.fills[0] ? b.fills[0].fill : '';
-        return `<button type="button" class="co-strip-cell${litId === b.id ? ' hot' : ''}" data-strip-bed="${esc(b.id)}"><div class="co-strip-top"><span class="co-strip-num">${esc(b.n)}</span><i class="co-sw${fill ? '' : ' co-none'}"${fill ? ` style="background:${esc(fill)}"` : ''}></i></div><span class="co-strip-crop">${esc(cropTxt)}</span><span class="co-strip-var">${esc(varTxt)}</span></button>`;
-      }).join('');
+      for (const cell of stripEl.querySelectorAll('.co-strip-cell')) {
+        const isOn = isCells ? cell.dataset.stripCrop === litCrop : cell.dataset.stripBed === litId;
+        cell.classList.toggle('hot', isOn);
+      }
     }
-    stripEl.innerHTML = `<div class="co-strip-head"><b>${esc(G.name)}</b><small>${items.length} ${isCells ? 'crops' : 'beds'} · hover to highlight, click to inspect</small></div><div class="co-strip-row">${cellsHtml}</div>`;
     stripEl.hidden = false;
 
-    // Cross-highlight hovered bed or container group directly on the map!
     let ring = '';
     if (stripHotBedId) {
       const target = G.beds.find(b => b.id === stripHotBedId);
@@ -501,7 +961,7 @@
 
   // ── IDEA 5: True 2.6× Optical Magnifier Loupe at whole-farm zoom ──
   function renderLoupe(gardens, beds, hot, W, Hh) {
-    if (!pointer || pressed || !loupeOn || mode === 'claude' || ftPx() >= LOUPE_FAR || map.classList.contains('lens-on')) {
+    if (!pointer || pressed || !loupeOn || mode === 'claude' || mode === 'spotlight' || ftPx() >= LOUPE_FAR || map.classList.contains('lens-on')) {
       loupeEl.hidden = true;
       document.body.classList.remove('co-loupe-on');
       return;
@@ -544,7 +1004,6 @@
         inner += `<text class="co-loupe-bednum" x="${nx.toFixed(1)}" y="${ny.toFixed(1)}">${esc(b.n)}</text>`;
       }
     }
-    // Subtle center crosshair
     inner += `<circle class="co-loupe-cross" cx="${LOUPE_R}" cy="${LOUPE_R}" r="4"/>`;
     loupeEl.innerHTML = `<svg viewBox="0 0 ${LOUPE_R * 2} ${LOUPE_R * 2}" aria-hidden="true">${inner}</svg>`;
     const M = map.getBoundingClientRect(), Hs = host.getBoundingClientRect();
@@ -687,7 +1146,8 @@
   function paint() {
     raf = 0;
     const M = map.getBoundingClientRect(), H = host.getBoundingClientRect();
-    layer.style.left = (M.left - H.left) + 'px'; layer.style.top = (M.top - H.top) + 'px';
+    const ox = M.left - H.left, oy = M.top - H.top;
+    layer.style.left = ox + 'px'; layer.style.top = oy + 'px';
     layer.setAttribute('width', M.width); layer.setAttribute('height', M.height);
     const on = $('mapLabelToggle') ? $('mapLabelToggle').getAttribute('aria-pressed') !== 'false' : true;
     const active = on && !document.body.dataset.layout && App.state.view === 'map' && !!App.state.plan;
@@ -695,6 +1155,7 @@
     const clearAll = () => {
       layer.querySelector('.co-ink').innerHTML = '';
       list.hidden = true; lens.hidden = true; stripEl.hidden = true; loupeEl.hidden = true;
+      medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
       document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open');
     };
     if (!active) return clearAll();
@@ -705,26 +1166,64 @@
     let over = null, hot = null;
     if (pointer) {
       for (const G of gardens.values()) { const b = G.box; if (pointer.x >= b.l && pointer.x <= b.r && pointer.y >= b.t && pointer.y <= b.b && (!over || b.w * b.h < over.box.w * over.box.h)) over = G; }
-      for (const b of beds) if (pointer.x >= b.box.l && pointer.x <= b.box.r && pointer.y >= b.box.t && pointer.y <= b.box.b) { const f = b.fills.find(f => pointer.x >= f.box.l && pointer.x <= f.box.r && pointer.y >= f.box.t && pointer.y <= f.box.b); hot = { b, crop: f && f.crop }; }
+      for (const b of beds) {
+        if (pointer.x >= b.box.l && pointer.x <= b.box.r && pointer.y >= b.box.t && pointer.y <= b.box.b) {
+          const f = b.fills.find(x => pointer.x >= x.box.l && pointer.x <= x.box.r && pointer.y >= x.box.t && pointer.y <= x.box.b);
+          hot = { b, f: f || null, crop: f && f.crop, cropId: f && f.cropId, varietyId: f && f.varietyId };
+        }
+      }
     }
 
     if (mode === 'claude') {
-      stripEl.hidden = true; loupeEl.hidden = true;
+      stripEl.hidden = true; loupeEl.hidden = true; medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
       document.body.classList.remove('co-loupe-on', 'co-strip-open');
       paintClaude(gardens, beds, over, hot, W, Hh);
       return;
     }
 
-    // All 5 new modes: never use Claude's wire lens; keep #tip unless Strip or Loupe replaces it
+    // Hide overlays belonging to other modes up front so uiObstacles(M) sees exact active docked panels
     lens.hidden = true;
+    if (mode !== 'photos') { medallionsEl.hidden = true; lastMedKey = ''; }
+    if (mode !== 'riffle') riffleEl.hidden = true;
+    if (mode !== 'level') { levelEl.hidden = true; lastLvlKey = ''; }
+    if (mode !== 'strip') { stripEl.hidden = true; lastStripKey = ''; document.body.classList.remove('co-strip-open'); }
+    if (mode !== 'index') { indexEl.hidden = true; lastIdxKey = ''; }
+    if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level') spotHintEl.hidden = true;
+
     const lensOn = map.classList.contains('lens-on');
     const deep = ftPx() >= 5.5;
+    let ringSvg = '', hideTip = false;
+
+    // 1. Render docked panels FIRST so uiObstacles(M) knows their exact bounds
+    if (!lensOn && mode === 'strip') {
+      const stripG = pickFocusedGarden(gardens, over, stripHover, stripGardenId, W, Hh, false);
+      hideTip = !!stripG;
+      document.body.classList.toggle('co-strip-open', !!stripG);
+      ringSvg += renderStrip(stripG, hot);
+    } else if (!lensOn && mode === 'level') {
+      if (over && String(over.g.id) !== levelDismissedId) levelDismissedId = null;
+      let levelG = pickFocusedGarden(gardens, over, levelHover, levelGardenId, W, Hh, true);
+      if (levelG && String(levelG.g.id) === levelDismissedId) levelG = null;
+      ringSvg += renderLevel(levelG, hot);
+      if (!levelG) {
+        spotHintEl.innerHTML = '<span>Hover or zoom into any garden to open its 90° leveled blueprint sheet</span>';
+        spotHintEl.hidden = false;
+      } else {
+        spotHintEl.hidden = true;
+      }
+    } else if (!lensOn && mode === 'index') {
+      ringSvg += renderIndex(gardens, hot, W, Hh);
+    } else {
+      stripEl.hidden = true; levelEl.hidden = true; indexEl.hidden = true;
+      document.body.classList.remove('co-strip-open');
+    }
+
     const obstacles = uiObstacles(M);
     const kept = [];
     const flagSideByGarden = new Map();
     let s = '';
 
-    // 1. Per-garden bed labels according to active mode (skipped when Revenue / In use / Family lens owns the bed fill)
+    // 2. Per-garden bed labels according to active mode
     if (!lensOn) {
       for (const G of gardens.values()) {
         if (G.box.r < 0 || G.box.l > W || G.box.b < 0 || G.box.t > Hh) continue;
@@ -739,16 +1238,37 @@
           s += drawChips(G, hot, obstacles, W, Hh, deep);
         } else if (mode === 'along') {
           s += drawAlong(G, hot, obstacles, W, Hh, deep);
-        } else if (mode === 'strip') {
+        } else if (mode === 'strip' || mode === 'index' || mode === 'level' || mode === 'photos') {
+          s += drawBedNumbers(G, hot, obstacles, W, Hh);
+          if (mode === 'strip' && gardenPitch(G) < 14) s += drawWideRunBlocks(G);
+        } else if (mode === 'riffle') {
+          s += drawHorizontalSegments(G, deep);
+          s += drawBedNumbers(G, hot, obstacles, W, Hh);
+          if (gardenPitch(G) < 14) s += drawWideRunBlocks(G);
+        } else if (mode === 'spotlight') {
+          s += drawHorizontalSegments(G, deep);
           s += drawBedNumbers(G, hot, obstacles, W, Hh);
           if (gardenPitch(G) < 14) s += drawWideRunBlocks(G);
         }
       }
+      if (mode === 'photos') {
+        renderPhotos(gardens, hot, obstacles, W, Hh, ox, oy);
+      } else if (mode === 'riffle') {
+        const opened = renderRiffle(hot, gardens, obstacles, W, Hh, ox, oy);
+        if (opened) hideTip = true;
+        if (!opened) {
+          spotHintEl.innerHTML = '<span>Glide across any vertical bed to riffle it open — click to inspect</span>';
+          spotHintEl.hidden = false;
+        } else {
+          spotHintEl.hidden = true;
+        }
+      }
     } else {
       for (const G of gardens.values()) s += drawBedNumbers(G, hot, obstacles, W, Hh);
+      medallionsEl.hidden = true; riffleEl.hidden = true; spotHintEl.hidden = true;
     }
 
-    // 2. Clamped dark-pill garden titles (never collide with beds, flags, toolbars, or #mapBar!)
+    // 3. Clamped dark-pill garden titles (never collide with beds, flags, toolbars, panels, or #mapBar)
     const bedBoxes = beds.map(b => b.box);
     for (const G of [...gardens.values()].sort((a, b) => b.beds.length - a.beds.length)) {
       const b = G.box;
@@ -770,39 +1290,32 @@
       }
     }
 
-    // 3. Docked Strip (Idea 4) OR wire-free container card on crate/tower yards
-    if (mode === 'strip' && !lensOn) {
-      list.hidden = true;
-      let stripG = over || (stripHover && stripGardenId ? gardens.get(stripGardenId) : null);
-      if (!stripG) {
-        const visible = [...gardens.values()].filter(g => g.box.r > 0 && g.box.l < W && g.box.b > 0 && g.box.t < Hh);
-        if (visible.length === 1) stripG = visible[0];
-        else {
-          const big = visible.find(g => g.box.w > W * 0.32 || g.box.h > Hh * 0.45);
-          if (big) stripG = big;
-        }
-      }
-      document.body.classList.toggle('co-focus', !!stripG);
-      document.body.classList.toggle('co-strip-open', !!stripG);
-      s += renderStrip(stripG, hot);
-    } else {
-      stripEl.hidden = true;
-      document.body.classList.remove('co-strip-open');
-      const isContainerFocus = !lensOn && !pressed && over && over.beds.some(b => b.cells);
-      document.body.classList.toggle('co-focus', !!isContainerFocus);
-      if (isContainerFocus) s += showContainerCard(over, hot, W, Hh, obstacles);
-      else list.hidden = true;
+    // 4. Spotlight veil & pills (drawn over bed numbers/titles so non-matching areas dim smoothly)
+    if (!lensOn && mode === 'spotlight') {
+      s += drawSpotlight(gardens, beds, hot, obstacles, W, Hh);
     }
 
-    layer.querySelector('.co-ink').innerHTML = s;
+    // 5. Wire-free container card on crate/tower yards (except Strip / Index / Spotlight which handle them directly)
+    const allowContainerCard = !lensOn && !pressed && mode !== 'strip' && mode !== 'index' && mode !== 'spotlight';
+    const isContainerFocus = allowContainerCard && over && over.beds.some(b => b.cells);
+    if (isContainerFocus) {
+      hideTip = true;
+      ringSvg += showContainerCard(over, hot, W, Hh, obstacles);
+    } else {
+      list.hidden = true;
+    }
 
-    // 4. Optional Optical Magnifier Loupe at whole-farm zoom (Idea 5)
+    document.body.classList.toggle('co-focus', hideTip);
+    layer.querySelector('.co-ink').innerHTML = s + ringSvg;
+
+    // 6. Optional Optical Magnifier Loupe at whole-farm zoom (Idea 5)
     renderLoupe(gardens, beds, hot, W, Hh);
   }
 
   function setMode(next) {
-    if (!MODES.some(([k]) => k === next)) return;
+    if (!ALL_MODES.some(([k]) => k === next)) return;
     mode = next;
+    levelDismissedId = null;
     try { root.localStorage.setItem(STYLE_KEY, mode); } catch (_) { /* ignore */ }
     if (switcher) {
       for (const b of switcher.querySelectorAll('[data-co-mode]')) b.setAttribute('aria-pressed', String(b.dataset.coMode === mode));
@@ -819,18 +1332,10 @@
 
   function later() { if (!raf) raf = requestAnimationFrame(paint); }
 
-  function buildSwitcher() {
-    const bar = document.createElement('div');
-    bar.className = 'co-switcher';
-    bar.id = 'mapLabelStyleBar';
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Bed label style');
-    const lab = document.createElement('span');
-    lab.className = 'co-sw-lab';
-    lab.textContent = 'Labels';
+  function makeModeButtons(list0) {
     const seg = document.createElement('div');
     seg.className = 'co-sw-seg';
-    for (const [key, label, tip] of MODES) {
+    for (const [key, label, tip] of list0) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'co-sw-btn';
@@ -841,6 +1346,21 @@
       btn.addEventListener('click', () => setMode(key));
       seg.append(btn);
     }
+    return seg;
+  }
+
+  function buildSwitcher() {
+    const bar = document.createElement('div');
+    bar.className = 'co-switcher';
+    bar.id = 'mapLabelStyleBar';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Bed label style');
+
+    const row1 = document.createElement('div');
+    row1.className = 'co-sw-row';
+    const lab1 = document.createElement('span');
+    lab1.className = 'co-sw-lab fresh';
+    lab1.textContent = 'New';
     const sep = document.createElement('span');
     sep.className = 'co-sw-sep';
     const lbtn = document.createElement('button');
@@ -851,7 +1371,16 @@
     lbtn.title = 'True 2.6× magnifying loupe at whole-farm zoom';
     lbtn.textContent = 'Loupe';
     lbtn.addEventListener('click', () => setLoupe(!loupeOn));
-    bar.append(lab, seg, sep, lbtn);
+    row1.append(lab1, makeModeButtons(NEW_MODES), sep, lbtn);
+
+    const row2 = document.createElement('div');
+    row2.className = 'co-sw-row';
+    const lab2 = document.createElement('span');
+    lab2.className = 'co-sw-lab';
+    lab2.textContent = 'Earlier';
+    row2.append(lab2, makeModeButtons(OLD_MODES));
+
+    bar.append(row1, row2);
     return bar;
   }
 
@@ -867,8 +1396,24 @@
     lens = document.createElement('div'); lens.className = 'co-lensrows'; lens.hidden = true; lens.setAttribute('aria-hidden', 'true');
     stripEl = document.createElement('div'); stripEl.className = 'co-strip'; stripEl.hidden = true; stripEl.setAttribute('aria-label', 'Garden bed strip');
     loupeEl = document.createElement('div'); loupeEl.className = 'co-loupe'; loupeEl.hidden = true; loupeEl.setAttribute('aria-hidden', 'true');
+    medallionsEl = document.createElement('div'); medallionsEl.className = 'co-medallions'; medallionsEl.hidden = true; medallionsEl.setAttribute('aria-hidden', 'true');
+    riffleEl = document.createElement('div'); riffleEl.className = 'co-riffle'; riffleEl.hidden = true; riffleEl.setAttribute('aria-hidden', 'true');
+    levelEl = document.createElement('div'); levelEl.className = 'co-level'; levelEl.hidden = true; levelEl.setAttribute('aria-label', 'Leveled garden blueprint');
+    spotHintEl = document.createElement('div'); spotHintEl.className = 'co-spot-hint'; spotHintEl.hidden = true; spotHintEl.setAttribute('aria-hidden', 'true');
+    indexEl = document.createElement('div'); indexEl.className = 'co-index'; indexEl.hidden = true; indexEl.setAttribute('aria-label', 'Field index');
     switcher = buildSwitcher();
-    host.append(layer, list, lens, stripEl, loupeEl, switcher);
+    host.append(layer, medallionsEl, list, lens, stripEl, riffleEl, levelEl, spotHintEl, indexEl, loupeEl, switcher);
+
+    // Graceful fallback if a remote medallion photo fails to load
+    medallionsEl.addEventListener('error', e => {
+      const img = e.target;
+      if (!img || !img.classList || !img.classList.contains('co-med-img')) return;
+      const span = document.createElement('span');
+      span.className = 'co-med-init' + (img.dataset.dark === '1' ? ' dark' : '');
+      span.style.background = img.dataset.fill || '#5b7f64';
+      span.textContent = img.dataset.init || '?';
+      img.replaceWith(span);
+    }, true);
 
     // Clicking a garden name zooms into that garden
     layer.addEventListener('click', e => {
@@ -891,6 +1436,67 @@
       App.select({ type: 'bed', id: cell.dataset.stripBed });
     });
 
+    // Bidirectional sync on 90° Leveled Blueprint Sheet (Idea 9)
+    levelEl.addEventListener('pointerenter', () => { levelHover = true; });
+    levelEl.addEventListener('pointerleave', () => { levelHover = false; levelHotBedId = null; later(); });
+    levelEl.addEventListener('pointerover', e => {
+      const row = e.target.closest && e.target.closest('.co-lvl-row');
+      const bid = row ? row.dataset.lvlBed || null : null;
+      if (bid !== levelHotBedId) { levelHotBedId = bid; later(); }
+    });
+    levelEl.addEventListener('click', e => {
+      if (e.target.closest && e.target.closest('[data-lvl-close]')) {
+        levelDismissedId = levelGardenId;
+        levelHover = false; levelHotBedId = null;
+        later();
+        return;
+      }
+      const seg = e.target.closest && e.target.closest('[data-lvl-planting]');
+      if (seg && seg.dataset.lvlPlanting) {
+        App.select({ type: 'planting', id: seg.dataset.lvlPlanting });
+        return;
+      }
+      const row = e.target.closest && e.target.closest('.co-lvl-row');
+      if (row && row.dataset.lvlBed) App.select({ type: 'bed', id: row.dataset.lvlBed });
+    });
+
+    // Bidirectional sync on Monocle Editorial Field Index (Idea 11)
+    indexEl.addEventListener('pointerleave', () => { idxHotBeds = new Set(); idxHotGardenId = null; idxHotCrop = null; later(); });
+    indexEl.addEventListener('pointerover', e => {
+      const row = e.target.closest && e.target.closest('.co-idx-row');
+      if (!row) return;
+      const ids = new Set((row.dataset.idxBeds || '').split(',').filter(Boolean));
+      const gid = row.dataset.idxGarden || null, cr = row.dataset.idxCrop || null;
+      const same = ids.size === idxHotBeds.size && [...ids].every(id => idxHotBeds.has(id)) && gid === idxHotGardenId && cr === idxHotCrop;
+      if (!same) { idxHotBeds = ids; idxHotGardenId = gid; idxHotCrop = cr; later(); }
+    });
+    indexEl.addEventListener('click', e => {
+      const zoomBtn = e.target.closest && e.target.closest('[data-idx-zoom]');
+      if (zoomBtn && root.LRFMap && root.LRFMap.fitGarden) {
+        root.LRFMap.fitGarden(zoomBtn.dataset.idxZoom, true);
+        return;
+      }
+      const row = e.target.closest && e.target.closest('.co-idx-row');
+      if (!row) return;
+      const firstBed = (row.dataset.idxBeds || '').split(',').filter(Boolean)[0];
+      if (firstBed) App.select({ type: 'bed', id: firstBed });
+    });
+
+    // Cross-Farm Spotlight trigger from Crop library hover (Idea 10)
+    const lib = $('libList');
+    if (lib) {
+      lib.addEventListener('pointerover', e => {
+        if (mode !== 'spotlight') return;
+        const row = e.target.closest && e.target.closest('.lib-row[data-crop]');
+        const next = row ? { cropId: row.dataset.crop, varietyId: row.dataset.variety || '' } : null;
+        const same = (!next && !libSpot) || (next && libSpot && next.cropId === libSpot.cropId && next.varietyId === libSpot.varietyId);
+        if (!same) { libSpot = next; later(); }
+      });
+      lib.addEventListener('pointerleave', () => {
+        if (libSpot) { libSpot = null; later(); }
+      });
+    }
+
     document.body.classList.add('callouts');
     map.addEventListener('pointermove', e => { const M = map.getBoundingClientRect(); pointer = { x: e.clientX - M.left, y: e.clientY - M.top }; pressed = e.pointerType !== 'touch' && e.buttons > 0; later(); });
     root.addEventListener('pointerup', () => { if (pressed) { pressed = false; later(); } });
@@ -904,9 +1510,10 @@
     const mo = new MutationObserver(later);
     mo.observe($('mapWorld'), { attributes: true, attributeFilter: ['transform'] });
     mo.observe($('mapBeds'), { childList: true, subtree: true, attributes: true, attributeFilter: ['fill'] });
-    mo.observe(document.body, { attributes: true, attributeFilter: ['data-layout', 'data-view'] });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['data-layout', 'data-view', 'data-sel'] });
     mo.observe(map, { attributes: true, attributeFilter: ['class'] });
     if ($('mapLabelToggle')) mo.observe($('mapLabelToggle'), { attributes: true, attributeFilter: ['aria-pressed'] });
+    if (root.LRFThumbs && root.LRFThumbs.on) root.LRFThumbs.on(() => { lastMedKey = ''; later(); });
     root.addEventListener('resize', later);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measured.clear(); later(); });
     later();

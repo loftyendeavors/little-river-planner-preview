@@ -3129,15 +3129,17 @@ body.co-focus #map:not(.lens-on) ~ #tip, body.co-loupe-on #map:not(.lens-on) ~ #
 .co-var { font: 400 var(--type-13) var(--body); color: var(--muted); }
 .co-list .co-more { margin: var(--space-4) 0 0 var(--space-4); font: 400 var(--type-11) var(--body); color: var(--muted); }
 
-/* Interactive label-style switcher bar (below .map-tools, hidden in Edit layout / print / phone) */
-.co-switcher { position: absolute; top: 48px; left: 12px; z-index: 4; display: flex; align-items: center; gap: var(--space-4); background: color-mix(in srgb, var(--raised) 95%, transparent); border: 1px solid var(--line); border-radius: var(--corner-8); padding: 2px var(--space-4); box-shadow: var(--shadow-card); }
+/* Interactive label-style switcher bar (2 tidy rows at top-left under scale bar, hidden in Edit layout / print / phone) */
+.co-switcher { position: absolute; top: 48px; left: 12px; z-index: 6; display: grid; gap: 2px; background: color-mix(in srgb, var(--raised) 96%, transparent); border: 1px solid var(--line); border-radius: var(--corner-8); padding: var(--space-4); box-shadow: var(--shadow-card); }
 .co-switcher[hidden], body[data-layout] .co-switcher, body.phone .co-switcher { display: none !important; }
-.co-sw-lab { font: 600 var(--type-11) var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 0 var(--space-4); white-space: nowrap; }
+.co-sw-row { display: flex; align-items: center; gap: var(--space-4); }
+.co-sw-lab { font: 600 var(--type-11) var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 0 var(--space-4); white-space: nowrap; min-width: 56px; }
+.co-sw-lab.fresh { color: var(--flag-deep); }
 .co-sw-seg { display: inline-flex; gap: 2px; }
-.co-sw-btn { border: 1px solid transparent; background: transparent; border-radius: var(--corner-4); padding: 2px var(--space-8); font: 600 var(--type-11) var(--body); color: var(--ink-2); cursor: pointer; white-space: nowrap; height: 24px; }
+.co-sw-btn { border: 1px solid transparent; background: transparent; border-radius: var(--corner-4); padding: 2px var(--space-8); font: 600 var(--type-11) var(--body); color: var(--ink-2); cursor: pointer; white-space: nowrap; height: 22px; }
 .co-sw-btn:hover { background: var(--paper); color: var(--ink); }
 .co-sw-btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.co-sw-sep { width: 1px; height: 16px; background: var(--line); margin: 0 2px; }
+.co-sw-sep { width: 1px; height: 14px; background: var(--line); margin: 0 2px; }
 .co-sw-loupe[aria-pressed="true"] { background: var(--flag-deep); color: #ffffff; border-color: var(--flag-deep); }
 
 /* Docked synchronized bottom Bed Strip (Idea 4): sits cleanly in #mapBar's slot with zero double-bar clutter */
@@ -3156,14 +3158,80 @@ body.co-strip-open #mapBar { opacity: 0; pointer-events: none; }
 .co-strip-crop { font: 600 var(--type-11) var(--body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .co-strip-var { font: 400 var(--type-11) var(--body); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* True 2.5x Optical Magnifier Loupe (Idea 5) */
+/* Idea 6: Circular Crop Photo Medallions on beds */
+.co-medallions { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; overflow: hidden; }
+.co-medallions[hidden], body[data-layout] .co-medallions { display: none !important; }
+.co-med { position: absolute; width: 26px; height: 26px; margin-left: -13px; margin-top: -13px; border-radius: var(--corner-pill); border: 2px solid #ffffff; box-shadow: 0 2px 6px rgba(19, 36, 28, 0.34); background: var(--raised); overflow: visible; display: grid; place-items: center; transition: transform var(--speed-press) var(--ease), border-color var(--speed-press) var(--ease); }
+.co-med.hot { transform: scale(1.22); border-color: var(--flag); z-index: 4; }
+.co-med-img { width: 100%; height: 100%; border-radius: var(--corner-pill); object-fit: cover; display: block; }
+.co-med-init { width: 100%; height: 100%; border-radius: var(--corner-pill); display: grid; place-items: center; font: 700 var(--type-11) var(--body); color: #ffffff; }
+.co-med-init.dark { color: var(--ink); }
+.co-med-cnt { position: absolute; right: -7px; bottom: -5px; background: var(--ink); color: #ffffff; border: 1px solid #ffffff; border-radius: var(--corner-pill); padding: 0 var(--space-4); font: 700 var(--type-11)/14px var(--mono); }
+
+/* Idea 7: Tactile Vinyl-Crate Riffle (in-place bed fan-out on hover) */
+.co-riffle { position: absolute; z-index: 5; pointer-events: none; width: 156px; background: var(--raised); border: 2px solid var(--flag); border-radius: var(--corner-12); box-shadow: var(--shadow-float); overflow: hidden; display: flex; flex-direction: column; }
+.co-riffle[hidden], body[data-layout] .co-riffle { display: none !important; }
+.co-rif-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-8); background: var(--ink); color: #ffffff; font: 700 var(--type-11) var(--mono); }
+.co-rif-head small { font-weight: 500; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-rif-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.co-rif-seg { display: flex; flex-direction: column; justify-content: center; padding: var(--space-4) var(--space-8); border-top: 1px solid rgba(19, 36, 28, 0.14); min-height: 36px; overflow: hidden; }
+.co-rif-seg:first-child { border-top: 0; }
+.co-rif-seg b { font: 700 var(--type-13)/1.2 var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-rif-seg span { font: 500 var(--type-11)/1.2 var(--body); opacity: 0.88; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-rif-seg.empty { background: var(--surface); color: var(--muted); }
+
+/* Idea 9: 90° Leveled Horizontal Garden Blueprint Sheet */
+.co-level { position: absolute; top: 52px; right: 12px; z-index: 5; background: color-mix(in srgb, var(--raised) 98%, transparent); border: 1px solid var(--line); border-radius: var(--corner-12); box-shadow: var(--shadow-float); padding: var(--space-12); width: min(404px, calc(100% - 28px)); max-height: calc(100% - 134px); overflow: auto; }
+.co-level[hidden], body[data-layout] .co-level, body[data-sel] .co-level { display: none !important; }
+.co-lvl-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); margin-bottom: var(--space-8); }
+.co-lvl-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+.co-lvl-title b { font: 700 var(--type-15) var(--display); color: var(--ink); }
+.co-lvl-compass { display: inline-flex; align-items: center; gap: var(--space-4); padding: 2px var(--space-8); border-radius: var(--corner-pill); background: var(--paper); border: 1px solid var(--line); font: 700 var(--type-11) var(--mono); color: var(--ink-2); }
+.co-lvl-close { width: 24px; height: 24px; border: 0; border-radius: var(--corner-pill); background: transparent; color: var(--muted); font: 600 var(--type-15)/1 var(--body); cursor: pointer; display: grid; place-items: center; }
+.co-lvl-close:hover { background: var(--paper); color: var(--ink); }
+.co-lvl-rows { display: grid; gap: var(--space-4); }
+.co-lvl-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: var(--space-8); padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.co-lvl-num { font: 600 var(--type-11) var(--mono); color: var(--muted); text-align: right; }
+.co-lvl-row:hover .co-lvl-num, .co-lvl-row.hot .co-lvl-num { color: var(--flag-deep); }
+.co-lvl-bar { display: flex; height: 26px; border-radius: var(--corner-4); overflow: hidden; border: 1px solid rgba(19, 36, 28, 0.25); background: var(--surface); }
+.co-lvl-row:hover .co-lvl-bar, .co-lvl-row.hot .co-lvl-bar { border-color: var(--flag); box-shadow: 0 0 0 1px var(--flag); }
+.co-lvl-seg { display: flex; align-items: center; justify-content: center; padding: 0 var(--space-8); min-width: 0; font: 600 var(--type-11) var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid rgba(19, 36, 28, 0.14); }
+.co-lvl-seg:first-child { border-left: 0; }
+.co-lvl-seg.empty { color: var(--muted); font-weight: 400; }
+
+/* Idea 10: Cross-Farm Crop Spotlight banner & veil */
+.co-spot-veil { fill: rgba(19, 36, 28, 0.48); pointer-events: none; }
+.co-spot-hint { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 4; pointer-events: none; display: inline-flex; align-items: center; gap: var(--space-8); background: rgba(19, 36, 28, 0.9); color: #ffffff; border-radius: var(--corner-pill); padding: var(--space-4) var(--space-12); font: 600 var(--type-11) var(--body); box-shadow: var(--shadow-card); white-space: nowrap; }
+.co-spot-hint[hidden], body[data-layout] .co-spot-hint { display: none !important; }
+.co-spot-dot { width: 10px; height: 10px; border-radius: var(--corner-pill); border: 1px solid rgba(255, 255, 255, 0.7); flex: none; }
+
+/* Idea 11: Monocle / Editorial Right-Rail Field Index */
+.co-index { position: absolute; top: 52px; right: 10px; bottom: 76px; width: 268px; z-index: 5; background: color-mix(in srgb, var(--raised) 97%, transparent); border: 1px solid var(--line); border-radius: var(--corner-12); box-shadow: var(--shadow-float); display: flex; flex-direction: column; overflow: hidden; }
+.co-index[hidden], body[data-layout] .co-index, body[data-sel] .co-index { display: none !important; }
+.co-idx-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--line-soft); background: var(--surface); }
+.co-idx-head b { font: 700 var(--type-13) var(--display); color: var(--ink); letter-spacing: 0.01em; }
+.co-idx-head small { font: 500 var(--type-11) var(--mono); color: var(--muted); }
+.co-idx-body { flex: 1; overflow-y: auto; padding: var(--space-4) var(--space-8) var(--space-8); }
+.co-idx-g { width: 100%; border: 0; background: none; font: 700 var(--type-11) var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); padding: var(--space-8) var(--space-4) var(--space-4); display: flex; justify-content: space-between; cursor: pointer; text-align: left; }
+.co-idx-g:hover { color: var(--flag-deep); }
+.co-idx-row { width: 100%; display: grid; grid-template-columns: 10px 34px minmax(0, 1fr); align-items: center; gap: var(--space-8); border: 0; background: transparent; border-radius: var(--corner-4); padding: var(--space-4); text-align: left; cursor: pointer; }
+.co-idx-row:hover, .co-idx-row.hot { background: var(--flag-soft); }
+.co-idx-sw { width: 10px; height: 10px; border-radius: var(--corner-4); background: var(--line-soft); }
+.co-idx-sw.none { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.co-idx-row .co-idx-num { font: 600 var(--type-11) var(--mono); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.co-idx-row.hot .co-idx-num { color: var(--flag-deep); }
+.co-idx-row .co-idx-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-11); color: var(--ink); }
+.co-idx-row .co-idx-txt b { font-weight: 600; }
+.co-idx-row .co-idx-txt span { color: var(--muted); }
+
+/* True 2.6x Optical Magnifier Loupe (Idea 5) */
 .co-loupe { position: absolute; z-index: 6; width: 204px; height: 204px; border-radius: var(--corner-pill); border: 3px solid #ffffff; box-shadow: 0 0 0 1px rgba(19, 36, 28, 0.45), var(--shadow-float); overflow: hidden; pointer-events: none; background: var(--paper); }
 .co-loupe[hidden], body[data-layout] .co-loupe { display: none !important; }
 .co-loupe svg { display: block; width: 100%; height: 100%; }
 .co-loupe-bednum { font: 700 var(--type-11) var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
 .co-loupe-crop { font: 700 var(--type-11) var(--body); text-anchor: middle; dominant-baseline: central; }
 .co-loupe-cross { fill: none; stroke: var(--flag); stroke-width: 1.5px; opacity: 0.7; }
-@media print { .co-switcher, .co-strip, .co-loupe, .co-list, .co-lensrows { display: none !important; } }
+@media print { .co-switcher, .co-strip, .co-loupe, .co-list, .co-lensrows, .co-riffle, .co-level, .co-spot-hint, .co-index, .co-medallions { display: none !important; } }
 
 /* ───────────────────────────── Parts, made once (DESIGN.md) ─────────────────────────────
    One card, one row, two ticks, one switch, three buttons, one filter pill, one menu, one hint and its "?", one sheet and
