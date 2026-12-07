@@ -3558,6 +3558,91 @@ body.co-chrono-open #mapBar { opacity: 0; pointer-events: none; }
 .co-pr-tag:hover b { color: #ffffff; }
 .co-pr-tag:hover span { color: rgba(255, 255, 255, 0.8); }
 
+/* Idea 27 (NOVA): True 3D Isometric Extruded Raised-Bed Sculpture + Euclidean Dual Facades (Axon) */
+.co-axon { position: absolute; top: 96px; left: 12px; right: 12px; bottom: 72px; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+.co-axon[hidden], body[data-layout] .co-axon, body[data-sel] .co-axon { display: none !important; }
+.co-ax-stage { pointer-events: auto; width: min(940px, 100%); height: 100%; background: color-mix(in srgb, var(--raised) 95%, transparent); border: 1px solid var(--line); border-radius: var(--corner-12); box-shadow: var(--shadow-float); display: flex; flex-direction: column; overflow: hidden; }
+.co-ax-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); padding: var(--space-8) var(--space-12); background: var(--surface); border-bottom: 1px solid var(--line-soft); }
+.co-ax-head b { font: 700 var(--type-13) var(--display); color: var(--ink); text-transform: uppercase; letter-spacing: 0.04em; }
+.co-ax-head small { font: 500 var(--type-11) var(--mono); color: var(--muted); }
+.co-ax-svg { width: 100%; flex: 1; min-height: 0; display: block; background: radial-gradient(circle at 50% 44%, #f9fbf8, #ecefe9); }
+.co-ax-bed { cursor: pointer; transition: opacity var(--speed-press) var(--ease); }
+.co-ax-bed.dim { opacity: 0.35; }
+.co-ax-lbl { cursor: pointer; }
+.co-ax-lbl-bg { fill: rgba(255, 255, 255, 0.96); stroke: var(--line); stroke-width: 1px; transition: fill var(--speed-press) var(--ease), stroke var(--speed-press) var(--ease); }
+.co-ax-lbl:hover .co-ax-lbl-bg, .co-ax-lbl.hot .co-ax-lbl-bg { fill: var(--ink); stroke: var(--flag); }
+.co-ax-lbl-num { font: 700 var(--type-11) var(--mono); fill: var(--muted); dominant-baseline: central; pointer-events: none; }
+.co-ax-lbl-crop { font: 700 var(--type-11) var(--body); fill: var(--ink); dominant-baseline: central; pointer-events: none; }
+.co-ax-lbl-var { font: 400 var(--type-11) var(--body); fill: var(--muted); dominant-baseline: central; pointer-events: none; }
+.co-ax-lbl:hover .co-ax-lbl-crop, .co-ax-lbl.hot .co-ax-lbl-crop { fill: #ffffff; }
+.co-ax-lbl:hover .co-ax-lbl-var, .co-ax-lbl.hot .co-ax-lbl-var, .co-ax-lbl:hover .co-ax-lbl-num, .co-ax-lbl.hot .co-ax-lbl-num { fill: rgba(255, 255, 255, 0.78); }
+
+/* Idea 28 (NOVA): 360° Swiss Survey Compass Bezel Ring (Halo) */
+.co-halo-ring { fill: none; stroke: rgba(255, 255, 255, 0.88); stroke-width: 2px; filter: drop-shadow(0 2px 6px rgba(19, 36, 28, 0.32)); }
+.co-halo-ring-in { fill: none; stroke: rgba(19, 36, 28, 0.28); stroke-width: 1px; stroke-dasharray: 3 4; }
+.co-halo-card { font: 700 var(--type-11) var(--mono); fill: #ffffff; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: rgba(19, 36, 28, 0.78); stroke-width: 3px; }
+.co-halo-thread { fill: none; stroke: rgba(255, 255, 255, 0.78); stroke-width: 1.2px; transition: stroke var(--speed-press) var(--ease); }
+.co-halo-thread.hot { stroke: var(--flag); stroke-width: 2.2px; }
+.co-halo-tag { pointer-events: auto; cursor: pointer; }
+.co-halo-tag-bg { fill: rgba(255, 255, 255, 0.96); stroke: var(--line); stroke-width: 1px; filter: drop-shadow(0 2px 5px rgba(19, 36, 28, 0.20)); transition: fill var(--speed-press) var(--ease), stroke var(--speed-press) var(--ease); }
+.co-halo-tag:hover .co-halo-tag-bg, .co-halo-tag.hot .co-halo-tag-bg { fill: var(--ink); stroke: var(--flag); }
+.co-halo-tag-txt { font: 700 var(--type-11) var(--body); fill: var(--ink); dominant-baseline: central; pointer-events: none; }
+.co-halo-tag-sub { font: 400 var(--type-11) var(--body); fill: var(--muted); dominant-baseline: central; pointer-events: none; }
+.co-halo-tag:hover .co-halo-tag-txt, .co-halo-tag.hot .co-halo-tag-txt { fill: #ffffff; }
+.co-halo-tag:hover .co-halo-tag-sub, .co-halo-tag.hot .co-halo-tag-sub { fill: rgba(255, 255, 255, 0.78); }
+
+/* Idea 29 (NOVA): Architectural Above-Ground & Underground Botanical Soil Cross-Section (Profile) */
+body.co-profile-open #mapBar { opacity: 0; pointer-events: none; }
+.co-profile { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 224px; z-index: 5; background: color-mix(in srgb, var(--raised) 98%, transparent); border: 1px solid var(--line); border-radius: var(--corner-12); box-shadow: var(--shadow-float); display: flex; flex-direction: column; overflow: hidden; }
+.co-profile[hidden], body[data-layout] .co-profile { display: none !important; }
+.co-pf-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: var(--space-4) var(--space-12); background: var(--surface); border-bottom: 1px solid var(--line-soft); }
+.co-pf-head b { font: 700 var(--type-13) var(--display); color: var(--ink); text-transform: uppercase; letter-spacing: 0.04em; }
+.co-pf-head small { font: 500 var(--type-11) var(--mono); color: var(--muted); }
+.co-pf-face { display: inline-flex; gap: 2px; background: var(--paper); border: 1px solid var(--line-soft); border-radius: var(--corner-pill); padding: 2px; }
+.co-pf-face button { border: 0; background: transparent; border-radius: var(--corner-pill); padding: 2px var(--space-8); font: 700 var(--type-11) var(--mono); color: var(--muted); cursor: pointer; }
+.co-pf-face button[aria-pressed="true"] { background: var(--ink); color: #ffffff; }
+.co-pf-svg { width: 100%; flex: 1; min-height: 0; display: block; }
+.co-pf-col { cursor: pointer; }
+.co-pf-col:hover .co-pf-hi, .co-pf-col.hot .co-pf-hi { opacity: 1; }
+.co-pf-hi { opacity: 0; transition: opacity var(--speed-press) var(--ease); }
+
+/* Idea 30 (NOVA): In-Place Proportional Squarified Botanical Crop Quilt (Quilt) */
+.co-quilt { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.co-quilt[hidden], body[data-layout] .co-quilt { display: none !important; }
+.co-qt-garden { position: absolute; pointer-events: auto; border-radius: var(--corner-8); overflow: hidden; box-shadow: 0 2px 10px rgba(19, 36, 28, 0.26); border: 1.5px solid rgba(255, 255, 255, 0.88); background: var(--paper); }
+.co-qt-tile { position: absolute; border: 1px solid rgba(255, 255, 255, 0.65); padding: var(--space-4); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; text-align: center; overflow: hidden; transition: opacity var(--speed-press) var(--ease), box-shadow var(--speed-press) var(--ease); }
+.co-qt-tile:hover, .co-qt-tile.hot { box-shadow: inset 0 0 0 2px var(--flag); z-index: 3; }
+.co-qt-tile.dim { opacity: 0.24; }
+.co-qt-tile.empty { background: repeating-linear-gradient(135deg, rgba(19, 36, 28, 0.08) 0 4px, rgba(255, 255, 255, 0.88) 4px 8px); color: var(--muted); }
+.co-qt-pic { width: 28px; height: 28px; border-radius: var(--corner-pill); overflow: hidden; border: 1.5px solid rgba(255, 255, 255, 0.9); box-shadow: 0 1px 4px rgba(19, 36, 28, 0.25); flex: none; display: grid; place-items: center; }
+.co-qt-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.co-qt-crop { font: 700 var(--type-11)/1.1 var(--body); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-qt-sub { font: 500 var(--type-11)/1.1 var(--mono); opacity: 0.88; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Idea 31 (NOVA): Synchronized Aerial Map + 12-Bed Full-Season Phenology Score (Score) */
+.co-score { position: absolute; top: 52px; right: 10px; bottom: 72px; width: min(520px, 51%); z-index: 5; background: color-mix(in srgb, var(--raised) 97%, transparent); border: 1px solid var(--line); border-radius: var(--corner-12); box-shadow: var(--shadow-float); display: flex; flex-direction: column; overflow: hidden; }
+.co-score[hidden], body[data-layout] .co-score, body[data-sel] .co-score { display: none !important; }
+.co-sc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: var(--space-8) var(--space-12); background: var(--surface); border-bottom: 1px solid var(--line-soft); }
+.co-sc-head b { font: 700 var(--type-13) var(--display); color: var(--ink); text-transform: uppercase; letter-spacing: 0.04em; }
+.co-sc-head small { font: 600 var(--type-11) var(--mono); color: var(--flag-deep); }
+.co-sc-months { position: relative; display: grid; grid-template-columns: 34px repeat(8, minmax(0, 1fr)); padding: var(--space-4) var(--space-8); border-bottom: 1px solid var(--line-soft); background: var(--paper); font: 700 var(--type-11) var(--mono); color: var(--muted); text-transform: uppercase; }
+.co-sc-months span { text-align: center; }
+.co-sc-body { position: relative; flex: 1; overflow-y: auto; padding: var(--space-4) var(--space-8); display: flex; flex-direction: column; gap: 2px; }
+.co-sc-row { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; min-height: 24px; flex: 1 0 24px; border-bottom: 1px solid var(--line-soft); }
+.co-sc-row:last-child { border-bottom: 0; }
+.co-sc-row.hot { background: var(--flag-soft); border-radius: var(--corner-4); }
+.co-sc-num { font: 700 var(--type-11) var(--mono); color: var(--muted); text-align: center; }
+.co-sc-row.hot .co-sc-num { color: var(--flag-deep); }
+.co-sc-lane { position: relative; height: 22px; overflow: hidden; }
+.co-sc-bar { position: absolute; top: 2px; height: 18px; border-radius: var(--corner-pill); border: 1px solid rgba(19, 36, 28, 0.22); padding: 0 var(--space-4); display: flex; align-items: center; gap: var(--space-4); overflow: hidden; cursor: pointer; white-space: nowrap; transition: border-color var(--speed-press) var(--ease); }
+.co-sc-bar:hover { border-color: var(--flag); box-shadow: 0 0 0 1px var(--flag); z-index: 4; }
+.co-sc-bar b, .co-sc-bar span:not(.co-sc-pick) { position: relative; z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-sc-bar b { font: 700 var(--type-11)/1 var(--body); }
+.co-sc-bar span:not(.co-sc-pick) { font: 400 var(--type-11)/1 var(--body); opacity: 0.86; }
+.co-sc-pick { position: absolute; top: 0; bottom: 0; opacity: 0.24; background: #13241c; pointer-events: none; z-index: 0; }
+.co-sc-needle { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--flag-deep); pointer-events: none; z-index: 6; }
+.co-sc-knob { position: absolute; top: -4px; left: 50%; transform: translateX(-50%); background: var(--flag-deep); color: #ffffff; border-radius: var(--corner-pill); padding: 1px var(--space-4); font: 700 var(--type-11) var(--mono); white-space: nowrap; cursor: ew-resize; pointer-events: auto; user-select: none; box-shadow: var(--shadow-card); }
+
 /* True 2.6x Optical Magnifier Loupe (Idea 5) */
 .co-loupe { position: absolute; z-index: 6; width: 204px; height: 204px; border-radius: var(--corner-pill); border: 3px solid #ffffff; box-shadow: 0 0 0 1px rgba(19, 36, 28, 0.45), var(--shadow-float); overflow: hidden; pointer-events: none; background: var(--paper); }
 .co-loupe[hidden], body[data-layout] .co-loupe { display: none !important; }
@@ -3565,7 +3650,7 @@ body.co-chrono-open #mapBar { opacity: 0; pointer-events: none; }
 .co-loupe-bednum { font: 700 var(--type-11) var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
 .co-loupe-crop { font: 700 var(--type-11) var(--body); text-anchor: middle; dominant-baseline: central; }
 .co-loupe-cross { fill: none; stroke: var(--flag); stroke-width: 1.5px; opacity: 0.7; }
-@media print { .co-switcher, .co-strip, .co-loupe, .co-list, .co-lensrows, .co-riffle, .co-level, .co-spot-hint, .co-index, .co-medallions, .co-fisheye, .co-slice, .co-packets, .co-compass, .co-tilt, .co-metro, .co-loom-bar, .co-walk, .co-unfold, .co-canopy-key, .co-canopy-lens, .co-sig-bar, .co-chrono-top, .co-chrono-handle, .co-chrono-hud, .co-prism { display: none !important; } }
+@media print { .co-switcher, .co-strip, .co-loupe, .co-list, .co-lensrows, .co-riffle, .co-level, .co-spot-hint, .co-index, .co-medallions, .co-fisheye, .co-slice, .co-packets, .co-compass, .co-tilt, .co-metro, .co-loom-bar, .co-walk, .co-unfold, .co-canopy-key, .co-canopy-lens, .co-sig-bar, .co-chrono-top, .co-chrono-handle, .co-chrono-hud, .co-prism, .co-axon, .co-profile, .co-quilt, .co-score { display: none !important; } }
 
 /* ───────────────────────────── Parts, made once (DESIGN.md) ─────────────────────────────
    One card, one row, two ticks, one switch, three buttons, one filter pill, one menu, one hint and its "?", one sheet and
