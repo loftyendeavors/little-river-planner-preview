@@ -1,14 +1,21 @@
-/* The map's words (issue #184): interactive preview of 10 cartographic label concepts + Claude 0.125 call-outs
+/* The map's words (issue #184): interactive preview of 15 cartographic label concepts + Claude 0.125 call-outs
  * and a true 2.6× Optical Magnifier Loupe at whole-farm zoom.
  *
- * Round 2 (NEW row):
- *   photos    — Circular Crop Photo Medallions on beds & contiguous runs (isotropic, zero text-rotation!)
+ * Round 3 (LAB row):
+ *   fisheye   — 1D Horizontal Mac-Dock / Xerox-PARC Optical Accordion inside the garden footprint
+ *   rails     — 0° Dead-Level Alternating Top/Bottom CAD Dimension Rails (North halves up, South halves down)
+ *   bands     — Apple Maps / National Geographic Dissolved Crop-Territory Cartography
+ *   slice     — Live Horizontal Laser Cross-Section & Harvest-Stage Scanner across split beds
+ *   packets   — Barn-Wall Seed Packet Photo Board synced 1:1 down to individual varieties
+ *
+ * Round 2:
+ *   photos    — Circular Crop Photo Medallions on beds & contiguous runs
  *   riffle    — Tactile Vinyl-Crate Riffle: gliding across vertical beds fans the bed under cursor open horizontally
- *   level     — 90° Leveled Horizontal Garden Blueprint Sheet with N → compass (stops fighting vertical bed geometry)
+ *   level     — 90° Leveled Horizontal Garden Blueprint Sheet with S ← · → N compass
  *   spotlight — Cross-Farm Crop Spotlight veil & horizontal callouts on bed OR Crop library hover
  *   index     — Monocle Editorial Right-Rail Field Index synced 1:1 with a gallery-pure aerial map
  *
- * Round 1 (EARLIER row):
+ * Round 1:
  *   flags     — 45° Architectural Blueprint Flags + horizontal run brackets above vertical gardens
  *   pills     — Staggered In-Garden Horizontal Pills packed cleanly inside each garden footprint
  *   chips     — Compact horizontal 3-letter crop badges inside every bed & split-bed half
@@ -24,14 +31,21 @@
   const NS = 'http://www.w3.org/2000/svg', $ = id => document.getElementById(id);
   const RAIL = 4, MOST = 12, LENS = 44, LENS_MOST = 7, FAR = 2.4, LOUPE_FAR = 3.4, LOUPE_R = 102, LOUPE_Z = 2.6;
   const STYLE_KEY = 'lrf.map.labelStyle', LOUPE_KEY = 'lrf.map.loupe';
-  const NEW_MODES = [
+  const LAB_MODES = [
+    ['fisheye', 'Fisheye', '1D horizontal Mac-Dock optical lens that widens beds in place while keeping neighbors visible'],
+    ['rails', 'Rails', '0° dead-level alternating Top/Bottom CAD dimension rails (North halves up, South halves down)'],
+    ['bands', 'Bands', 'Dissolved geographic crop-territory zones (Apple Maps / NatGeo cartography)'],
+    ['slice', 'Slice', 'Live horizontal laser cross-section & harvest-stage scanner across split beds'],
+    ['packets', 'Packets', 'Barn-wall Seed Packet photo board synced 1:1 down to individual varieties']
+  ];
+  const R2_MODES = [
     ['photos', 'Photos', 'Circular crop photo medallions on beds & contiguous runs'],
     ['riffle', 'Riffle', 'Tactile vinyl-crate bed fan-out on hover'],
     ['level', 'Level', '90° leveled horizontal garden blueprint sheet with compass'],
     ['spotlight', 'Spotlight', 'Cross-farm crop spotlight veil on bed or Crop library hover'],
     ['index', 'Index', 'Monocle editorial right-rail field index synced 1:1 with the map']
   ];
-  const OLD_MODES = [
+  const R1_MODES = [
     ['flags', 'Flags', '45° architectural header flags + run brackets above beds'],
     ['pills', 'Pills', 'Staggered horizontal pills packed inside each garden'],
     ['chips', 'Chips', 'Compact horizontal crop-code badges in every bed & split half'],
@@ -39,8 +53,8 @@
     ['along', 'Along', 'Rotated along-bed crop names inside vertical beds & split halves'],
     ['claude', 'Claude', 'Original 0.125 leader-line call-outs for comparison']
   ];
-  const ALL_MODES = [...NEW_MODES, ...OLD_MODES];
-  let mode = 'photos', loupeOn = true;
+  const ALL_MODES = [...LAB_MODES, ...R2_MODES, ...R1_MODES];
+  let mode = 'fisheye', loupeOn = true;
   try {
     const savedMode = root.localStorage.getItem(STYLE_KEY);
     if (ALL_MODES.some(([k]) => k === savedMode)) mode = savedMode;
@@ -48,11 +62,14 @@
     if (savedLoupe === '0' || savedLoupe === '1') loupeOn = savedLoupe === '1';
   } catch (_) { /* a browser that keeps nothing uses defaults */ }
 
-  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, words, wordsSm, App;
+  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, fisheyeEl, sliceEl, packetsEl, words, wordsSm, App;
   let pointer = null, raf = 0, ROW = 24, pressed = false;
   let stripHover = false, stripGardenId = null, stripHotBedId = null, stripHotCrop = null, lastStripKey = '';
   let levelHover = false, levelGardenId = null, levelHotBedId = null, levelDismissedId = null, lastLvlKey = '';
   let idxHotBeds = new Set(), idxHotGardenId = null, idxHotCrop = null, lastIdxKey = '';
+  let feHover = false, feGardenId = null, feNorm = 0.5;
+  let sliceHover = false, sliceGardenId = null, sliceHotBedId = null, sliceFrac = 0.30, lastSliceKey = '';
+  let pktHotBeds = new Set(), pktHotCropId = null, pktHotVarKey = null, lastPktKey = '';
   let libSpot = null, lastMedKey = '';
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,7 +95,7 @@
     return measured.get(k);
   }
 
-  // Deterministic 3-letter code for Chips mode (smart multi-word initials or clean 3-char prefix)
+  // Deterministic 3-letter code for Chips & Fisheye modes (smart multi-word initials or clean 3-char prefix)
   const CODE_OVERRIDES = {
     'bush bean': 'BBN', 'pole bean': 'PBN', 'snap pea': 'SNP', 'cherry tomato': 'CTM',
     'summer squash': 'SSQ', 'winter squash': 'WSQ', 'swiss chard': 'SCH', 'sweet corn': 'SWC',
@@ -100,10 +117,10 @@
     return clean.slice(0, 3).toUpperCase();
   }
 
-  // Safe UI obstacle rects inside #map so titles, medallions, flags, and cards never collide with UI chrome
+  // Safe UI obstacle rects inside #map so titles, medallions, flags, rails, and cards never collide with UI chrome
   function uiObstacles(M) {
     const out = [];
-    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-index', '.co-level']) {
+    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-slice', '.co-index', '.co-level', '.co-packets']) {
       const el = document.querySelector(sel);
       if (!el || el.hidden || (!el.offsetWidth && !el.offsetHeight)) continue;
       const r = el.getBoundingClientRect();
@@ -133,7 +150,26 @@
     return '';
   }
 
-  // Proportional filled + empty segments along a bed's primary axis (for Riffle & Level)
+  // Growth / harvest stage summary on the active map date (for Slice scanner)
+  function stageOf(r, curDay) {
+    if (!r || !curDay || !r.field || !r.first) return { stage: '', stagePick: false, stagePct: 0 };
+    const msDay = 86400000;
+    const toFirst = Math.round((r.first - curDay) / msDay);
+    const toLast = r.last ? Math.round((r.last - curDay) / msDay) : 0;
+    if (toFirst > 0) {
+      const growSpan = Math.max(1, Math.round((r.first - r.field) / msDay));
+      const pct = Math.max(8, Math.min(96, Math.round(((growSpan - toFirst) / growSpan) * 100)));
+      return { stage: `in ${toFirst}d`, stagePick: false, stagePct: pct };
+    }
+    if (toLast >= 0) {
+      const pickSpan = Math.max(1, Math.round((r.last - r.first) / msDay) + 1);
+      const pct = Math.max(12, Math.min(100, Math.round(((pickSpan - toLast) / pickSpan) * 100)));
+      return { stage: toLast === 0 ? 'Last pick' : `Pick ${toLast}d`, stagePick: true, stagePct: pct };
+    }
+    return { stage: 'Turnover', stagePick: false, stagePct: 100 };
+  }
+
+  // Proportional filled + empty segments along a bed's primary axis (for Riffle, Level & Fisheye)
   function bedSegments(b) {
     const up = b.up;
     const start = up ? b.box.t : b.box.l;
@@ -161,6 +197,7 @@
   // ── the map as drawn, in the map's own screen space ──
   function read() {
     const plan = App.state.plan, eng = App.state.engine, M = map.getBoundingClientRect();
+    const curDay = App.state.date instanceof Date ? App.state.date : (App.state.date ? new Date(App.state.date + 'T00:00:00') : null);
     const rel = r => ({ l: r.left - M.left, t: r.top - M.top, r: r.right - M.left, b: r.bottom - M.top, w: r.width, h: r.height, cx: r.left - M.left + r.width / 2, cy: r.top - M.top + r.height / 2 });
     const bedOf = new Map(plan.beds.map(b => [String(b.id), b])), plOf = new Map(plan.plantings.map(p => [String(p.id), p]));
     const gardens = new Map();
@@ -175,6 +212,7 @@
       const fills = [...el.querySelectorAll('.bed-fill')].map(f => {
         if (f.dataset.planting) {
           const p = plOf.get(String(f.dataset.planting)), r = p && eng.calc(p);
+          const st = r ? stageOf(r, curDay) : { stage: '', stagePick: false, stagePct: 0 };
           return r ? {
             box: rel(f.getBoundingClientRect()),
             fill: f.getAttribute('fill') || '',
@@ -182,7 +220,10 @@
             cropId: String(p.cropId || r.c.id || ''),
             variety: r.c.vname || '',
             varietyId: String(p.varietyId || ''),
-            plantingId: String(p.id)
+            plantingId: String(p.id),
+            stage: st.stage,
+            stagePick: st.stagePick,
+            stagePct: st.stagePct
           } : null;
         }
         if (f.dataset.crop) {
@@ -194,7 +235,10 @@
             cropId: String(c.id),
             variety: '',
             varietyId: '',
-            plantingId: ''
+            plantingId: '',
+            stage: '',
+            stagePick: false,
+            stagePct: 0
           } : null;
         }
         return null;
@@ -334,7 +378,7 @@
     const up = plain.filter(b => b.up).length >= plain.length / 2;
     let s = '';
     for (const b of plain) {
-      const isHot = (hot && hot.b === b) || stripHotBedId === b.id || levelHotBedId === b.id || idxHotBeds.has(b.id);
+      const isHot = (hot && hot.b === b) || stripHotBedId === b.id || levelHotBedId === b.id || sliceHotBedId === b.id || idxHotBeds.has(b.id) || pktHotBeds.has(b.id);
       const x = up ? b.box.cx : b.box.l - 9;
       const y = up ? b.box.t - 6.5 : b.box.cy;
       const nb = { l: x - 9, r: x + 9, t: y - 7, b: y + 7 };
@@ -357,6 +401,404 @@
       }
     }
     return s;
+  }
+
+  // ── IDEA 12 (LAB): 1D Horizontal Mac-Dock Fisheye Optical Accordion inside the garden plate ──
+  function renderFisheye(gardens, over, obstacles, W, Hh, ox, oy) {
+    const valid = g => g && !g.beds.some(b => b.cells) && g.beds.length >= 2;
+    let G = null;
+    if (feHover && feGardenId && valid(gardens.get(feGardenId))) {
+      G = gardens.get(feGardenId);
+    } else if (!pressed && over && valid(over)) {
+      G = over;
+      feGardenId = String(G.g.id);
+      const plain0 = G.beds.filter(b => !b.cells);
+      const up0 = plain0.filter(b => b.up).length >= plain0.length / 2;
+      if (pointer) {
+        const raw = up0 ? (pointer.x - G.box.l) / Math.max(1, G.box.w) : (pointer.y - G.box.t) / Math.max(1, G.box.h);
+        feNorm = Math.max(0, Math.min(1, raw));
+      }
+    }
+    if (!G || pressed) {
+      fisheyeEl.hidden = true;
+      return false;
+    }
+
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+    const N = ordered.length;
+    const focusF = feNorm * (N - 1), focusIdx = Math.round(focusF);
+
+    let fw, fh, fx, fy;
+    if (up) {
+      fw = Math.min(W - 24, Math.max(G.box.w + 110, 420));
+      fx = Math.max(10, Math.min(W - fw - 10, G.box.cx - fw / 2));
+      const topMin = obstacles.reduce((y, o) => (o.r > fx - 4 && o.l < fx + fw + 4 && o.t < 150 ? Math.max(y, o.b + 6) : y), 10);
+      fh = Math.max(132, Math.min(Hh - topMin - 76, G.box.h + 22));
+      fy = Math.max(topMin, Math.min(Hh - fh - 74, G.box.cy - fh / 2));
+    } else {
+      fw = Math.min(W - 24, Math.max(G.box.w + 40, 340));
+      fx = Math.max(10, Math.min(W - fw - 10, G.box.cx - fw / 2));
+      const topMin = obstacles.reduce((y, o) => (o.r > fx - 4 && o.l < fx + fw + 4 && o.t < 150 ? Math.max(y, o.b + 6) : y), 10);
+      fh = Math.max(180, Math.min(Hh - topMin - 76, G.box.h + 110));
+      fy = Math.max(topMin, Math.min(Hh - fh - 74, G.box.cy - fh / 2));
+    }
+
+    const weights = ordered.map((_, i) => 1 + 10.5 * Math.exp(-((i - focusF) ** 2) / 1.55));
+    const sumW = weights.reduce((a, w) => a + w, 0);
+    const usable = Math.max(80, (up ? fw : fh) - 10 - (N - 1) * 2);
+
+    const colsHtml = ordered.map((b, i) => {
+      const w = weights[i], px = (w / sumW) * usable;
+      const segs = bedSegments(b);
+      const isFocus = i === focusIdx;
+      const segsHtml = segs.map(seg => {
+        const fl = Math.max(0.14, seg.frac).toFixed(3);
+        const ink = seg.empty ? '' : `;background:${esc(seg.fill)};color:${lum(seg.fill) > 0.21 ? '#13241c' : '#ffffff'}`;
+        let txt = '';
+        if (up) {
+          if (px >= 82) txt = seg.empty ? '<span>Empty</span>' : `<b>${esc(seg.crop)}</b>${seg.variety ? `<span>${esc(seg.variety)}</span>` : ''}`;
+          else if (px >= 58) txt = seg.empty ? '<span>—</span>' : `<b>${esc(seg.crop)}</b>`;
+          else if (px >= 20) txt = seg.empty ? '' : `<span class="co-fe-code">${esc(cropCode(seg.crop))}</span>`;
+        } else {
+          if (px >= 28) txt = seg.empty ? '<span>Empty</span>' : `<b>${esc(seg.crop)}</b>${seg.variety ? `<span>${esc(seg.variety)}</span>` : ''}`;
+          else if (px >= 18) txt = seg.empty ? '' : `<b>${esc(seg.crop)}</b>`;
+        }
+        return `<div class="co-fe-seg${seg.empty ? ' empty' : ''}" data-fe-planting="${esc(seg.plantingId)}" style="flex:${fl}${ink}">${txt}</div>`;
+      }).join('');
+      const numTxt = px >= 13 || !up ? b.n : '';
+      return `<div class="co-fe-col${isFocus ? ' focus' : ''}" data-fe-bed="${esc(b.id)}" style="flex:${w.toFixed(3)} 1 0"><div class="co-fe-num">${esc(numTxt)}</div><div class="co-fe-body">${segsHtml}</div></div>`;
+    }).join('');
+
+    fisheyeEl.className = 'co-fisheye' + (up ? '' : ' horiz');
+    fisheyeEl.dataset.feHoriz = up ? '0' : '1';
+    fisheyeEl.innerHTML = colsHtml;
+    fisheyeEl.style.left = (ox + fx).toFixed(1) + 'px';
+    fisheyeEl.style.top = (oy + fy).toFixed(1) + 'px';
+    fisheyeEl.style.width = Math.round(fw) + 'px';
+    fisheyeEl.style.height = Math.round(fh) + 'px';
+    fisheyeEl.hidden = false;
+    return true;
+  }
+
+  // ── IDEA 13 (LAB): Alternating Top & Bottom 0° Architectural CAD Dimension Rails ──
+  function drawRails(G, hot, others, obstacles, W, Hh, deep) {
+    let s = drawHorizontalSegments(G, deep);
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.length && plain.filter(b => b.up).length >= plain.length / 2;
+    const pitch = gardenPitch(G);
+    s += drawBedNumbers(G, hot, obstacles, W, Hh);
+    if (!up) return { s, railsUsed: false };
+    if (ftPx() < LOUPE_FAR || pitch < 14) {
+      s += drawWideRunBlocks(G);
+      return { s, railsUsed: false };
+    }
+    const gb = G.box;
+    if (gb.t > Hh - 90 || gb.b < 70) return { s, railsUsed: false };
+
+    const ordered = [...plain].sort((a, b) => a.box.cx - b.box.cx || a.box.cy - b.box.cy);
+    const topItems = [], botItems = [];
+    let parity = 0;
+
+    // Group contiguous full-height single-fill beds of identical crop when >= 3 wide; otherwise split-bed aware Top/Bottom routing
+    let i = 0;
+    while (i < ordered.length) {
+      const b = ordered[i];
+      if (!b.fills.length) { i++; continue; }
+      const isFullSingle = x => x.fills.length === 1 && Math.abs(x.fills[0].box.cy - x.box.cy) <= x.box.h * 0.12 && x.fills[0].box.h >= x.box.h * 0.72;
+      if (isFullSingle(b)) {
+        let j = i + 1;
+        while (j < ordered.length && isFullSingle(ordered[j]) && ordered[j].fills[0].crop === b.fills[0].crop && ordered[j].box.l - ordered[j - 1].box.r < ordered[j - 1].box.w * 1.6) j++;
+        const run = ordered.slice(i, j);
+        if (run.length >= 3) {
+          const u = union(run), f0 = run[0].fills[0];
+          topItems.push({ x: (u.l + u.r) / 2, span: u, beds: run, label: `${f0.crop} ×${run.length}`, fill: f0.fill, bracket: true });
+          i = j;
+          continue;
+        }
+      }
+      if (b.fills.length >= 2) {
+        const sortedF = [...b.fills].sort((a, c) => a.box.t - c.box.t);
+        const fTop = sortedF[0], fBot = sortedF[sortedF.length - 1];
+        const sameCrop = fTop.crop === fBot.crop;
+        const lblTop = sameCrop && fTop.variety ? fTop.variety : fTop.crop;
+        const lblBot = sameCrop && fBot.variety ? fBot.variety : fBot.crop;
+        topItems.push({ x: b.box.cx, beds: [b], label: `${b.n} · ${lblTop}`, fill: fTop.fill });
+        botItems.push({ x: b.box.cx, beds: [b], label: `${b.n} · ${lblBot}`, fill: fBot.fill });
+      } else {
+        const f = b.fills[0];
+        const lbl = f.variety && f.box.h < b.box.h * 0.75 ? f.variety : f.crop;
+        const item = { x: b.box.cx, beds: [b], label: `${b.n} · ${lbl}`, fill: f.fill };
+        if (f.box.cy < b.box.cy - b.box.h * 0.12) topItems.push(item);
+        else if (f.box.cy > b.box.cy + b.box.h * 0.12) botItems.push(item);
+        else (parity++ % 2 === 0 ? topItems : botItems).push(item);
+      }
+      i++;
+    }
+
+    const packRail = (items, above) => {
+      const tierRight = [-1e9, -1e9, -1e9];
+      const edgeY = above ? gb.t - 1 : gb.b + 1;
+      const dir = above ? -1 : 1;
+      for (const it of items.sort((a, b) => a.x - b.x)) {
+        const isHot = !!hot && it.beds.includes(hot.b);
+        const short = it.label.length > 20 ? it.label.slice(0, 19) + '…' : it.label;
+        const tw = width(short, 'co-flag-text') + 18;
+        const px = Math.max(8, Math.min(W - tw - 8, it.x - tw / 2));
+        let chosen = -1, py = 0;
+        for (let k = 0; k < 3; k++) {
+          if (px < tierRight[k] + 5) continue;
+          const cy = above ? (gb.t - 22 - k * 20) : (gb.b + 6 + k * 20);
+          const pb = { l: px, r: px + tw, t: cy, b: cy + 18 };
+          if (pb.t < 6 || pb.b > Hh - 68) continue;
+          if (obstacles.some(o => hit(pb, o, 3)) || others.some(o => hit(pb, o.box, 3))) continue;
+          chosen = k; py = cy; break;
+        }
+        if (chosen < 0) continue;
+        tierRight[chosen] = px + tw;
+        const stemEnd = above ? py + 18 : py;
+        if (it.bracket && it.span) {
+          const by = edgeY + dir * 7;
+          s += `<path class="co-rail-stem${isHot ? ' hot' : ''}" d="M${(it.span.l + 3).toFixed(1)} ${edgeY.toFixed(1)}V${by.toFixed(1)}H${(it.span.r - 3).toFixed(1)}V${edgeY.toFixed(1)}M${it.x.toFixed(1)} ${by.toFixed(1)}V${stemEnd.toFixed(1)}"/>`;
+        } else {
+          s += `<line class="co-rail-stem${isHot ? ' hot' : ''}" x1="${it.x.toFixed(1)}" y1="${edgeY.toFixed(1)}" x2="${it.x.toFixed(1)}" y2="${stemEnd.toFixed(1)}"/>`;
+          s += `<circle class="co-rail-anchor${isHot ? ' hot' : ''}" cx="${it.x.toFixed(1)}" cy="${edgeY.toFixed(1)}" r="2.4"/>`;
+        }
+        s += `<rect class="co-flag-box${isHot ? ' hot' : ''}" x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${tw.toFixed(1)}" height="18" rx="4"/>`;
+        s += `<circle cx="${(px + 7).toFixed(1)}" cy="${(py + 9).toFixed(1)}" r="3.2" fill="${isHot ? '#ffffff' : esc(it.fill || '#999')}"/>`;
+        s += `<text class="co-flag-text${isHot ? ' hot' : ''}" x="${(px + 14).toFixed(1)}" y="${(py + 9).toFixed(1)}">${esc(short)}</text>`;
+      }
+    };
+    packRail(topItems, true);
+    packRail(botItems, false);
+    return { s, railsUsed: topItems.length > 0 || botItems.length > 0 };
+  }
+
+  // ── IDEA 14 (LAB): Apple Maps / National Geographic Dissolved Crop-Territory Cartography ──
+  function drawBands(G, hot, obstacles, W, Hh, deep) {
+    let s = drawHorizontalSegments(G, deep);
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.length && plain.filter(b => b.up).length >= plain.length / 2;
+    s += drawBedNumbers(G, hot, obstacles, W, Hh);
+    if (!up) return s;
+
+    const runs = cropRuns(G).filter(it => !it.empty);
+    if (!runs.length) return s;
+
+    // Whole-farm zoom: show one crisp dominant territory summary across the garden
+    if (ftPx() < LOUPE_FAR) {
+      const biggest = [...runs].sort((a, b) => b.beds.length - a.beds.length)[0];
+      const u = union(biggest.beds), uw = u.r - u.l, uh = u.b - u.t;
+      const txt = biggest.beds.length > 1 ? `${biggest.crop.toUpperCase()} ×${biggest.beds.length}` : biggest.crop.toUpperCase();
+      if (uw >= 34 && uh >= 24) {
+        const light = lum(biggest.fill) <= 0.21;
+        s += `<text class="co-band-sub${light ? ' light' : ''}" x="${((u.l + u.r) / 2).toFixed(1)}" y="${((u.t + u.b) / 2).toFixed(1)}">${esc(txt)}</text>`;
+      }
+      return s;
+    }
+
+    const soloRuns = [];
+    for (const it of runs) {
+      const u = union(it.beds), uw = u.r - u.l, uh = u.b - u.t;
+      const isHot = !!hot && it.beds.includes(hot.b);
+      if (it.beds.length >= 2 && uw >= 48 && uh >= 46) {
+        const cx = (u.l + u.r) / 2, cy = (u.t + u.b) / 2;
+        const vars = [...new Set(it.beds.flatMap(b => b.fills.map(f => f.variety)).filter(Boolean))];
+        const sub = `${it.beds.length} BEDS` + (vars.length > 1 ? ` · ${vars.length} VAR` : vars.length === 1 ? ` · ${vars[0].slice(0, 12)}` : '');
+        const light = lum(it.fill) <= 0.21;
+        s += `<rect class="co-band-frame${isHot ? ' hot' : ''}" x="${(u.l + 1.5).toFixed(1)}" y="${(u.t + 1.5).toFixed(1)}" width="${(uw - 3).toFixed(1)}" height="${(uh - 3).toFixed(1)}" rx="5"/>`;
+        s += `<text class="co-band-title${light ? ' light' : ''}" x="${cx.toFixed(1)}" y="${(cy - 8).toFixed(1)}">${esc(it.crop.toUpperCase())}</text>`;
+        s += `<text class="co-band-sub${light ? ' light' : ''}" x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}">${esc(sub)}</text>`;
+      } else {
+        soloRuns.push(it);
+      }
+    }
+
+    // Solo 1-bed territories: pack cleanly across calm horizontal strata with zero collisions
+    if (soloRuns.length) {
+      const bedTop = Math.min(...plain.map(x => x.box.t)), bedBot = Math.max(...plain.map(x => x.box.b));
+      const strata = [0.16, 0.33, 0.50, 0.67, 0.84].map(fr => bedTop + (bedBot - bedTop) * fr);
+      const laneRight = strata.map(() => -1e9);
+      for (const it of soloRuns) {
+        const u = union(it.beds), cx = (u.l + u.r) / 2;
+        const isHot = !!hot && it.beds.includes(hot.b);
+        const tw = Math.min(width(it.crop, 'co-pill-text') + 18, Math.max(66, G.box.w - 8));
+        const px = Math.max(G.box.l + 4, Math.min(G.box.r - tw - 4, cx - tw / 2));
+        let lane = -1;
+        for (let k = 0; k < strata.length; k++) {
+          if (px >= laneRight[k] + 5) { lane = k; break; }
+        }
+        if (lane < 0) continue;
+        laneRight[lane] = px + tw;
+        const py = strata[lane];
+        const pb = { l: px, r: px + tw, t: py - 9, b: py + 10 };
+        if (obstacles.some(o => hit(pb, o, 2))) continue;
+        s += `<circle cx="${cx.toFixed(1)}" cy="${(py + 12).toFixed(1)}" r="2.6" fill="${isHot ? '#e4521b' : '#ffffff'}" stroke="#13241c" stroke-width="1"/>`;
+        s += `<rect class="co-pill-box${isHot ? ' hot' : ''}" x="${px.toFixed(1)}" y="${(py - 9).toFixed(1)}" width="${tw.toFixed(1)}" height="19" rx="4"/>`;
+        s += `<circle cx="${(px + 8).toFixed(1)}" cy="${(py + 0.5).toFixed(1)}" r="3.4" fill="${esc(it.fill || '#999')}"/>`;
+        s += `<text class="co-pill-text${isHot ? ' hot' : ''}" x="${(px + 15).toFixed(1)}" y="${(py + 0.5).toFixed(1)}">${esc(it.crop)}</text>`;
+      }
+    }
+    return s;
+  }
+
+  // ── IDEA 15 (LAB): Live Horizontal Laser Cross-Section & Harvest-Stage Scanner ──
+  function renderSlice(G, hot) {
+    if (!G || G.beds.some(b => b.cells)) {
+      sliceEl.hidden = true;
+      lastSliceKey = '';
+      return '';
+    }
+    sliceGardenId = String(G.g.id);
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+
+    // Track pointer smoothly along the garden length when hovering inside G
+    if (pointer && pointer.x >= G.box.l && pointer.x <= G.box.r && pointer.y >= G.box.t && pointer.y <= G.box.b) {
+      const raw = up ? (pointer.y - G.box.t) / Math.max(1, G.box.h) : (pointer.x - G.box.l) / Math.max(1, G.box.w);
+      sliceFrac = Math.max(0.06, Math.min(0.94, raw));
+    }
+
+    const cut = up ? G.box.t + G.box.h * sliceFrac : G.box.l + G.box.w * sliceFrac;
+    const litId = sliceHotBedId || (hot && hot.b && hot.b.id) || '';
+    const sliced = ordered.map(b => {
+      const f = b.fills.find(x => up ? (cut >= x.box.t - 1 && cut <= x.box.b + 1) : (cut >= x.box.l - 1 && cut <= x.box.r + 1)) || null;
+      return { b, f };
+    });
+
+    const pctPos = Math.round(sliceFrac * 100);
+    const posLabel = up ? `${pctPos}% from North` : `${pctPos}% from West`;
+    const key = sliceGardenId + '|' + pctPos + '|' + sliced.map(x => x.b.id + ':' + (x.f ? x.f.plantingId + x.f.stage : 'E')).join(',');
+    if (key !== lastSliceKey) {
+      lastSliceKey = key;
+      const cellsHtml = sliced.map(({ b, f }) => {
+        const cropTxt = f ? f.crop : 'Empty';
+        const varTxt = f ? (f.variety || '—') : 'open at cut';
+        const stTxt = f ? (f.stage || 'In ground') : 'Open';
+        const barCol = f ? (f.fill || '#6d8a74') : 'transparent';
+        const barW = f ? Math.max(10, f.stagePct || 50) : 0;
+        return `<button type="button" class="co-sl-cell${litId === b.id ? ' hot' : ''}" data-slice-bed="${esc(b.id)}" data-slice-planting="${esc(f ? f.plantingId : '')}"><div class="co-sl-top"><span class="co-sl-num">${esc(b.n)}</span><span class="co-sl-stage${f && f.stagePick ? ' pick' : ''}">${esc(stTxt)}</span></div><span class="co-sl-crop">${esc(cropTxt)}</span><span class="co-sl-var">${esc(varTxt)}</span><span class="co-sl-bar"><i style="width:${barW}%;background:${esc(barCol)}"></i></span></button>`;
+      }).join('');
+      sliceEl.innerHTML = `<div class="co-sl-head"><div class="co-sl-title"><b>${esc(G.name)}</b><span class="co-sl-pos">Section A–A′ · ${esc(posLabel)}</span></div><small>Glide ${up ? 'North ↔ South' : 'West ↔ East'} over the garden to slice split beds · click to inspect</small></div><div class="co-sl-row">${cellsHtml}</div>`;
+    } else {
+      for (const cell of sliceEl.querySelectorAll('.co-sl-cell')) {
+        cell.classList.toggle('hot', cell.dataset.sliceBed === litId);
+      }
+    }
+    sliceEl.hidden = false;
+
+    // Draw crisp laser section line + A / A' end-caps + hovered bed highlight ring
+    let svg = '';
+    if (up) {
+      const x0 = G.box.l - 12, x1 = G.box.r + 12;
+      svg += `<line class="co-slice-under" x1="${x0.toFixed(1)}" y1="${cut.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${cut.toFixed(1)}"/>`;
+      svg += `<line class="co-slice-line" x1="${x0.toFixed(1)}" y1="${cut.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${cut.toFixed(1)}"/>`;
+      svg += `<rect class="co-slice-cap" x="${(x0 - 16).toFixed(1)}" y="${(cut - 8).toFixed(1)}" width="16" height="16" rx="4"/><text class="co-slice-cap-txt" x="${(x0 - 8).toFixed(1)}" y="${cut.toFixed(1)}">A</text>`;
+      svg += `<rect class="co-slice-cap" x="${x1.toFixed(1)}" y="${(cut - 8).toFixed(1)}" width="18" height="16" rx="4"/><text class="co-slice-cap-txt" x="${(x1 + 9).toFixed(1)}" y="${cut.toFixed(1)}">A′</text>`;
+    } else {
+      const y0 = G.box.t - 12, y1 = G.box.b + 12;
+      svg += `<line class="co-slice-under" x1="${cut.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${cut.toFixed(1)}" y2="${y1.toFixed(1)}"/>`;
+      svg += `<line class="co-slice-line" x1="${cut.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${cut.toFixed(1)}" y2="${y1.toFixed(1)}"/>`;
+      svg += `<rect class="co-slice-cap" x="${(cut - 8).toFixed(1)}" y="${(y0 - 16).toFixed(1)}" width="16" height="16" rx="4"/><text class="co-slice-cap-txt" x="${cut.toFixed(1)}" y="${(y0 - 8).toFixed(1)}">A</text>`;
+      svg += `<rect class="co-slice-cap" x="${(cut - 9).toFixed(1)}" y="${y1.toFixed(1)}" width="18" height="16" rx="4"/><text class="co-slice-cap-txt" x="${cut.toFixed(1)}" y="${(y1 + 8).toFixed(1)}">A′</text>`;
+    }
+    if (sliceHotBedId) {
+      const target = ordered.find(b => b.id === sliceHotBedId);
+      if (target) svg += `<rect class="co-hot-ring" x="${(target.box.l - 1.5).toFixed(1)}" y="${(target.box.t - 1.5).toFixed(1)}" width="${(target.box.w + 3).toFixed(1)}" height="${(target.box.h + 3).toFixed(1)}" rx="3"/>`;
+    }
+    return svg;
+  }
+
+  // ── IDEA 16 (LAB): Barn-Wall Seed Packet Visual Photo Board ──
+  function renderPackets(gardens, hot, W, Hh) {
+    const visArea = g => {
+      const x0 = Math.max(0, g.box.l), x1 = Math.min(W, g.box.r);
+      const y0 = Math.max(0, g.box.t), y1 = Math.min(Hh, g.box.b);
+      return Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+    };
+    const visible = [...gardens.values()].filter(g => g.beds.length && visArea(g) > 100).sort((a, b) => visArea(b) - visArea(a));
+    if (!visible.length) { packetsEl.hidden = true; lastPktKey = ''; return ''; }
+
+    const focused = visible.length === 1 || (visible[0].box.w > W * 0.28 || visible[0].box.h > Hh * 0.42) ? [visible[0]] : visible;
+    const scopeTitle = focused.length === 1 ? focused[0].name : `${focused.length} gardens in view`;
+
+    const byCrop = new Map();
+    for (const G of focused) {
+      for (const b of G.beds) {
+        for (const f of b.fills) {
+          const cid = f.cropId || f.crop;
+          if (!byCrop.has(cid)) {
+            byCrop.set(cid, { cropId: cid, crop: f.crop, fill: f.fill, firstVarId: f.varietyId, beds: new Map(), vars: new Map() });
+          }
+          const grp = byCrop.get(cid);
+          grp.beds.set(b.id, b);
+          if (!grp.firstVarId && f.varietyId) grp.firstVarId = f.varietyId;
+          const vname = f.variety || 'Standard';
+          if (!grp.vars.has(vname)) grp.vars.set(vname, { name: vname, varietyId: f.varietyId, plantingId: f.plantingId, bedIds: new Set() });
+          grp.vars.get(vname).bedIds.add(b.id);
+        }
+      }
+    }
+
+    const cards = [...byCrop.values()].sort((a, b) => b.beds.size - a.beds.size || a.crop.localeCompare(b.crop));
+    if (!cards.length) { packetsEl.hidden = true; lastPktKey = ''; return ''; }
+
+    const hotCropId = pktHotCropId || (hot && hot.cropId) || '';
+    const key = scopeTitle + '|' + cards.map(c => `${c.cropId}:${c.beds.size}:${[...c.vars.keys()].join(',')}`).join(';');
+
+    if (key !== lastPktKey) {
+      lastPktKey = key;
+      const gridHtml = cards.map(c => {
+        const bedList = [...c.beds.values()];
+        const ns = bedList.map(b => b.n).filter(x => x && x.length <= 4);
+        const nn = ns.map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+        let bedBadge = `${bedList.length} ${bedList.length === 1 ? 'bed' : 'beds'}`;
+        if (ns.length === bedList.length && nn.length === ns.length && nn.length > 0) {
+          const consec = nn.every((x, idx) => !idx || x === nn[idx - 1] + 1);
+          bedBadge = nn.length === 1 ? `Bed ${nn[0]}` : consec ? `Beds ${nn[0]}–${nn[nn.length - 1]}` : `${nn.length} beds`;
+        }
+        const url = thumbUrl(c.cropId, c.firstVarId);
+        const init = (c.crop || '?').trim().slice(0, 1).toUpperCase();
+        const dark = lum(c.fill) > 0.21;
+        const media = url
+          ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(c.fill || '#5b7f64')}" data-dark="${dark ? '1' : '0'}">`
+          : `<span class="co-pkt-init${dark ? ' dark' : ''}" style="background:${esc(c.fill || '#5b7f64')}">${esc(init)}</span>`;
+        const allBedIds = bedList.map(b => b.id).join(',');
+        const varList = [...c.vars.values()];
+        const chips = varList.slice(0, 4).map(v => {
+          const vBeds = [...v.bedIds].join(',');
+          const vKey = `${c.cropId}|${v.name}`;
+          return `<button type="button" class="co-pkt-chip${pktHotVarKey === vKey ? ' hot' : ''}" data-pkt-var="${esc(vKey)}" data-pkt-beds="${esc(vBeds)}" data-pkt-planting="${esc(v.plantingId)}" data-pkt-crop="${esc(c.cropId)}">${esc(v.name)}</button>`;
+        }).join('') + (varList.length > 4 ? `<span class="co-pkt-chip">+${varList.length - 4} more</span>` : '');
+        return `<div class="co-pkt${hotCropId === c.cropId ? ' hot' : ''}" data-pkt-crop="${esc(c.cropId)}" data-pkt-beds="${esc(allBedIds)}"><div class="co-pkt-media">${media}<span class="co-pkt-beds">${esc(bedBadge)}</span></div><div class="co-pkt-body"><div class="co-pkt-name"><i class="co-idx-sw" style="background:${esc(c.fill || '#6d8a74')}"></i><span>${esc(c.crop)}</span></div><div class="co-pkt-vars">${chips}</div></div></div>`;
+      }).join('');
+      const prevGrid = packetsEl.querySelector('.co-pkt-grid');
+      const prevScroll = prevGrid ? prevGrid.scrollTop : 0;
+      packetsEl.innerHTML = `<div class="co-pkt-head"><b>Seed Packets</b><small>${esc(scopeTitle)} · ${cards.length} crops</small></div><div class="co-pkt-grid">${gridHtml}</div>`;
+      const newGrid = packetsEl.querySelector('.co-pkt-grid');
+      if (newGrid && prevScroll) newGrid.scrollTop = prevScroll;
+    } else {
+      for (const card of packetsEl.querySelectorAll('.co-pkt')) {
+        card.classList.toggle('hot', card.dataset.pktCrop === hotCropId);
+      }
+      for (const chip of packetsEl.querySelectorAll('.co-pkt-chip[data-pkt-var]')) {
+        chip.classList.toggle('hot', chip.dataset.pktVar === pktHotVarKey);
+      }
+    }
+    packetsEl.hidden = false;
+
+    let ring = '';
+    if (pktHotBeds.size) {
+      for (const G of focused) {
+        for (const b of G.beds) {
+          if (!pktHotBeds.has(b.id)) continue;
+          ring += `<rect class="co-hot-ring" x="${(b.box.l - 1.5).toFixed(1)}" y="${(b.box.t - 1.5).toFixed(1)}" width="${(b.box.w + 3).toFixed(1)}" height="${(b.box.h + 3).toFixed(1)}" rx="3"/>`;
+        }
+      }
+    }
+    return ring;
   }
 
   // ── IDEA 6 (NEW): Circular Crop Photo Medallions on beds & contiguous runs ──
@@ -961,7 +1403,7 @@
 
   // ── IDEA 5: True 2.6× Optical Magnifier Loupe at whole-farm zoom ──
   function renderLoupe(gardens, beds, hot, W, Hh) {
-    if (!pointer || pressed || !loupeOn || mode === 'claude' || mode === 'spotlight' || ftPx() >= LOUPE_FAR || map.classList.contains('lens-on')) {
+    if (!pointer || pressed || !loupeOn || mode === 'claude' || mode === 'spotlight' || (fisheyeEl && !fisheyeEl.hidden) || ftPx() >= LOUPE_FAR || map.classList.contains('lens-on')) {
       loupeEl.hidden = true;
       document.body.classList.remove('co-loupe-on');
       return;
@@ -1156,7 +1598,8 @@
       layer.querySelector('.co-ink').innerHTML = '';
       list.hidden = true; lens.hidden = true; stripEl.hidden = true; loupeEl.hidden = true;
       medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
-      document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open');
+      fisheyeEl.hidden = true; sliceEl.hidden = true; packetsEl.hidden = true;
+      document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open', 'co-slice-open');
     };
     if (!active) return clearAll();
 
@@ -1176,7 +1619,8 @@
 
     if (mode === 'claude') {
       stripEl.hidden = true; loupeEl.hidden = true; medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
-      document.body.classList.remove('co-loupe-on', 'co-strip-open');
+      fisheyeEl.hidden = true; sliceEl.hidden = true; packetsEl.hidden = true;
+      document.body.classList.remove('co-loupe-on', 'co-strip-open', 'co-slice-open');
       paintClaude(gardens, beds, over, hot, W, Hh);
       return;
     }
@@ -1185,10 +1629,13 @@
     lens.hidden = true;
     if (mode !== 'photos') { medallionsEl.hidden = true; lastMedKey = ''; }
     if (mode !== 'riffle') riffleEl.hidden = true;
+    if (mode !== 'fisheye') { fisheyeEl.hidden = true; feHover = false; }
     if (mode !== 'level') { levelEl.hidden = true; lastLvlKey = ''; }
     if (mode !== 'strip') { stripEl.hidden = true; lastStripKey = ''; document.body.classList.remove('co-strip-open'); }
+    if (mode !== 'slice') { sliceEl.hidden = true; lastSliceKey = ''; document.body.classList.remove('co-slice-open'); }
     if (mode !== 'index') { indexEl.hidden = true; lastIdxKey = ''; }
-    if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level') spotHintEl.hidden = true;
+    if (mode !== 'packets') { packetsEl.hidden = true; lastPktKey = ''; }
+    if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level' && mode !== 'fisheye' && mode !== 'slice') spotHintEl.hidden = true;
 
     const lensOn = map.classList.contains('lens-on');
     const deep = ftPx() >= 5.5;
@@ -1200,6 +1647,17 @@
       hideTip = !!stripG;
       document.body.classList.toggle('co-strip-open', !!stripG);
       ringSvg += renderStrip(stripG, hot);
+    } else if (!lensOn && mode === 'slice') {
+      const sliceG = pickFocusedGarden(gardens, over, sliceHover, sliceGardenId, W, Hh, true);
+      hideTip = !!sliceG;
+      document.body.classList.toggle('co-slice-open', !!sliceG);
+      ringSvg += renderSlice(sliceG, hot);
+      if (!sliceG) {
+        spotHintEl.innerHTML = '<span>Hover or zoom into any garden to slice across beds & harvest stages</span>';
+        spotHintEl.hidden = false;
+      } else {
+        spotHintEl.hidden = true;
+      }
     } else if (!lensOn && mode === 'level') {
       if (over && String(over.g.id) !== levelDismissedId) levelDismissedId = null;
       let levelG = pickFocusedGarden(gardens, over, levelHover, levelGardenId, W, Hh, true);
@@ -1213,9 +1671,11 @@
       }
     } else if (!lensOn && mode === 'index') {
       ringSvg += renderIndex(gardens, hot, W, Hh);
+    } else if (!lensOn && mode === 'packets') {
+      ringSvg += renderPackets(gardens, hot, W, Hh);
     } else {
-      stripEl.hidden = true; levelEl.hidden = true; indexEl.hidden = true;
-      document.body.classList.remove('co-strip-open');
+      stripEl.hidden = true; sliceEl.hidden = true; levelEl.hidden = true; indexEl.hidden = true; packetsEl.hidden = true;
+      document.body.classList.remove('co-strip-open', 'co-slice-open');
     }
 
     const obstacles = uiObstacles(M);
@@ -1232,16 +1692,22 @@
           const res = drawFlags(G, hot, others, obstacles, W, Hh, deep);
           s += res.s;
           if (res.sideUsed) flagSideByGarden.set(G.g.id, res.sideUsed);
+        } else if (mode === 'rails') {
+          const res = drawRails(G, hot, others, obstacles, W, Hh, deep);
+          s += res.s;
+          if (res.railsUsed) flagSideByGarden.set(G.g.id, 'both');
+        } else if (mode === 'bands') {
+          s += drawBands(G, hot, obstacles, W, Hh, deep);
         } else if (mode === 'pills') {
           s += drawStaggeredPills(G, hot, obstacles, W, Hh, deep);
         } else if (mode === 'chips') {
           s += drawChips(G, hot, obstacles, W, Hh, deep);
         } else if (mode === 'along') {
           s += drawAlong(G, hot, obstacles, W, Hh, deep);
-        } else if (mode === 'strip' || mode === 'index' || mode === 'level' || mode === 'photos') {
+        } else if (mode === 'strip' || mode === 'slice' || mode === 'index' || mode === 'level' || mode === 'photos' || mode === 'packets') {
           s += drawBedNumbers(G, hot, obstacles, W, Hh);
-          if (mode === 'strip' && gardenPitch(G) < 14) s += drawWideRunBlocks(G);
-        } else if (mode === 'riffle') {
+          if ((mode === 'strip' || mode === 'slice') && gardenPitch(G) < 14) s += drawWideRunBlocks(G);
+        } else if (mode === 'riffle' || mode === 'fisheye') {
           s += drawHorizontalSegments(G, deep);
           s += drawBedNumbers(G, hot, obstacles, W, Hh);
           if (gardenPitch(G) < 14) s += drawWideRunBlocks(G);
@@ -1262,24 +1728,35 @@
         } else {
           spotHintEl.hidden = true;
         }
+      } else if (mode === 'fisheye') {
+        const opened = renderFisheye(gardens, over, obstacles, W, Hh, ox, oy);
+        if (opened) hideTip = true;
+        if (!opened) {
+          spotHintEl.innerHTML = '<span>Hover any garden to stretch beds open like a Dock — click any bed to inspect</span>';
+          spotHintEl.hidden = false;
+        } else {
+          spotHintEl.hidden = true;
+        }
       }
     } else {
       for (const G of gardens.values()) s += drawBedNumbers(G, hot, obstacles, W, Hh);
-      medallionsEl.hidden = true; riffleEl.hidden = true; spotHintEl.hidden = true;
+      medallionsEl.hidden = true; riffleEl.hidden = true; fisheyeEl.hidden = true; spotHintEl.hidden = true;
     }
 
-    // 3. Clamped dark-pill garden titles (never collide with beds, flags, toolbars, panels, or #mapBar)
+    // 3. Clamped dark-pill garden titles (never collide with beds, flags, rails, toolbars, panels, or #mapBar)
     const bedBoxes = beds.map(b => b.box);
     for (const G of [...gardens.values()].sort((a, b) => b.beds.length - a.beds.length)) {
       const b = G.box;
       if (b.r < 0 || b.l > W || b.b < 0 || b.t > Hh) continue;
       const w = width(G.name.toUpperCase(), 'co-gpill') + 14, h = 18;
       const usedSide = flagSideByGarden.get(G.g.id);
-      const candidates = usedSide === 'above'
-        ? [[b.l, b.b + 5], [b.l, b.t - h - 70]]
-        : usedSide === 'below'
-          ? [[b.l, b.t - h - 5], [b.l, b.b + 70]]
-          : [[b.l, b.t - h - 5], [b.l, b.b + 5]];
+      const candidates = usedSide === 'both'
+        ? [[b.l - w - 8, b.t], [b.r + 8, b.t], [b.l, b.b + 74], [b.l, b.t - h - 74]]
+        : usedSide === 'above'
+          ? [[b.l, b.b + 5], [b.l, b.t - h - 70]]
+          : usedSide === 'below'
+            ? [[b.l, b.t - h - 5], [b.l, b.b + 70]]
+            : [[b.l, b.t - h - 5], [b.l, b.b + 5]];
       for (const [cx, cy] of candidates) {
         const bx = { l: cx, r: cx + w, t: cy, b: cy + h };
         if (bx.l < 4 || bx.r > W - 4 || bx.t < 4 || bx.b > Hh - 4) continue;
@@ -1295,8 +1772,8 @@
       s += drawSpotlight(gardens, beds, hot, obstacles, W, Hh);
     }
 
-    // 5. Wire-free container card on crate/tower yards (except Strip / Index / Spotlight which handle them directly)
-    const allowContainerCard = !lensOn && !pressed && mode !== 'strip' && mode !== 'index' && mode !== 'spotlight';
+    // 5. Wire-free container card on crate/tower yards (except Strip / Index / Packets / Spotlight which handle them directly)
+    const allowContainerCard = !lensOn && !pressed && mode !== 'strip' && mode !== 'index' && mode !== 'packets' && mode !== 'spotlight';
     const isContainerFocus = allowContainerCard && over && over.beds.some(b => b.cells);
     if (isContainerFocus) {
       hideTip = true;
@@ -1316,6 +1793,7 @@
     if (!ALL_MODES.some(([k]) => k === next)) return;
     mode = next;
     levelDismissedId = null;
+    feHover = false;
     try { root.localStorage.setItem(STYLE_KEY, mode); } catch (_) { /* ignore */ }
     if (switcher) {
       for (const b of switcher.querySelectorAll('[data-co-mode]')) b.setAttribute('aria-pressed', String(b.dataset.coMode === mode));
@@ -1360,7 +1838,7 @@
     row1.className = 'co-sw-row';
     const lab1 = document.createElement('span');
     lab1.className = 'co-sw-lab fresh';
-    lab1.textContent = 'New';
+    lab1.textContent = 'Lab';
     const sep = document.createElement('span');
     sep.className = 'co-sw-sep';
     const lbtn = document.createElement('button');
@@ -1371,16 +1849,23 @@
     lbtn.title = 'True 2.6× magnifying loupe at whole-farm zoom';
     lbtn.textContent = 'Loupe';
     lbtn.addEventListener('click', () => setLoupe(!loupeOn));
-    row1.append(lab1, makeModeButtons(NEW_MODES), sep, lbtn);
+    row1.append(lab1, makeModeButtons(LAB_MODES), sep, lbtn);
 
     const row2 = document.createElement('div');
     row2.className = 'co-sw-row';
     const lab2 = document.createElement('span');
     lab2.className = 'co-sw-lab';
-    lab2.textContent = 'Earlier';
-    row2.append(lab2, makeModeButtons(OLD_MODES));
+    lab2.textContent = 'R2';
+    row2.append(lab2, makeModeButtons(R2_MODES));
 
-    bar.append(row1, row2);
+    const row3 = document.createElement('div');
+    row3.className = 'co-sw-row';
+    const lab3 = document.createElement('span');
+    lab3.className = 'co-sw-lab';
+    lab3.textContent = 'R1';
+    row3.append(lab3, makeModeButtons(R1_MODES));
+
+    bar.append(row1, row2, row3);
     return bar;
   }
 
@@ -1401,10 +1886,13 @@
     levelEl = document.createElement('div'); levelEl.className = 'co-level'; levelEl.hidden = true; levelEl.setAttribute('aria-label', 'Leveled garden blueprint');
     spotHintEl = document.createElement('div'); spotHintEl.className = 'co-spot-hint'; spotHintEl.hidden = true; spotHintEl.setAttribute('aria-hidden', 'true');
     indexEl = document.createElement('div'); indexEl.className = 'co-index'; indexEl.hidden = true; indexEl.setAttribute('aria-label', 'Field index');
+    fisheyeEl = document.createElement('div'); fisheyeEl.className = 'co-fisheye'; fisheyeEl.hidden = true; fisheyeEl.setAttribute('aria-label', 'Fisheye bed lens');
+    sliceEl = document.createElement('div'); sliceEl.className = 'co-slice'; sliceEl.hidden = true; sliceEl.setAttribute('aria-label', 'Cross-section scanner');
+    packetsEl = document.createElement('div'); packetsEl.className = 'co-packets'; packetsEl.hidden = true; packetsEl.setAttribute('aria-label', 'Seed packet board');
     switcher = buildSwitcher();
-    host.append(layer, medallionsEl, list, lens, stripEl, riffleEl, levelEl, spotHintEl, indexEl, loupeEl, switcher);
+    host.append(layer, medallionsEl, list, lens, stripEl, sliceEl, riffleEl, fisheyeEl, levelEl, spotHintEl, indexEl, packetsEl, loupeEl, switcher);
 
-    // Graceful fallback if a remote medallion photo fails to load
+    // Graceful fallback if a remote medallion or packet photo fails to load
     medallionsEl.addEventListener('error', e => {
       const img = e.target;
       if (!img || !img.classList || !img.classList.contains('co-med-img')) return;
@@ -1414,11 +1902,37 @@
       span.textContent = img.dataset.init || '?';
       img.replaceWith(span);
     }, true);
+    packetsEl.addEventListener('error', e => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG') return;
+      const span = document.createElement('span');
+      span.className = 'co-pkt-init' + (img.dataset.dark === '1' ? ' dark' : '');
+      span.style.background = img.dataset.fill || '#5b7f64';
+      span.textContent = img.dataset.init || '?';
+      img.replaceWith(span);
+    }, true);
 
     // Clicking a garden name zooms into that garden
     layer.addEventListener('click', e => {
       const t = e.target.closest && e.target.closest('.co-garden, .co-gpill');
       if (t && root.LRFMap && root.LRFMap.fitGarden) root.LRFMap.fitGarden(t.dataset.garden, true);
+    });
+
+    // Live interactive Mac-Dock Fisheye accordion (Idea 12)
+    fisheyeEl.addEventListener('pointerenter', () => { feHover = true; });
+    fisheyeEl.addEventListener('pointermove', e => {
+      const r = fisheyeEl.getBoundingClientRect();
+      const horiz = fisheyeEl.dataset.feHoriz === '1';
+      const raw = horiz ? (e.clientY - r.top) / Math.max(1, r.height) : (e.clientX - r.left) / Math.max(1, r.width);
+      feNorm = Math.max(0, Math.min(1, raw));
+      later();
+    });
+    fisheyeEl.addEventListener('pointerleave', () => { feHover = false; feGardenId = null; later(); });
+    fisheyeEl.addEventListener('click', e => {
+      const seg = e.target.closest && e.target.closest('[data-fe-planting]');
+      if (seg && seg.dataset.fePlanting) { App.select({ type: 'planting', id: seg.dataset.fePlanting }); return; }
+      const col = e.target.closest && e.target.closest('[data-fe-bed]');
+      if (col && col.dataset.feBed) App.select({ type: 'bed', id: col.dataset.feBed });
     });
 
     // Bidirectional sync on Docked Bed Strip (Idea 4)
@@ -1434,6 +1948,21 @@
       const cell = e.target.closest && e.target.closest('.co-strip-cell');
       if (!cell || !cell.dataset.stripBed) return;
       App.select({ type: 'bed', id: cell.dataset.stripBed });
+    });
+
+    // Bidirectional sync on Live Horizontal Laser Cross-Section Scanner (Idea 15)
+    sliceEl.addEventListener('pointerenter', () => { sliceHover = true; });
+    sliceEl.addEventListener('pointerleave', () => { sliceHover = false; sliceHotBedId = null; later(); });
+    sliceEl.addEventListener('pointerover', e => {
+      const cell = e.target.closest && e.target.closest('.co-sl-cell');
+      const bid = cell ? cell.dataset.sliceBed || null : null;
+      if (bid !== sliceHotBedId) { sliceHotBedId = bid; later(); }
+    });
+    sliceEl.addEventListener('click', e => {
+      const cell = e.target.closest && e.target.closest('.co-sl-cell');
+      if (!cell) return;
+      if (cell.dataset.slicePlanting) { App.select({ type: 'planting', id: cell.dataset.slicePlanting }); return; }
+      if (cell.dataset.sliceBed) App.select({ type: 'bed', id: cell.dataset.sliceBed });
     });
 
     // Bidirectional sync on 90° Leveled Blueprint Sheet (Idea 9)
@@ -1482,6 +2011,28 @@
       if (firstBed) App.select({ type: 'bed', id: firstBed });
     });
 
+    // Bidirectional sync on Barn-Wall Seed Packet Board (Idea 16)
+    packetsEl.addEventListener('pointerleave', () => { pktHotBeds = new Set(); pktHotCropId = null; pktHotVarKey = null; later(); });
+    packetsEl.addEventListener('pointerover', e => {
+      const chip = e.target.closest && e.target.closest('.co-pkt-chip[data-pkt-var]');
+      const card = e.target.closest && e.target.closest('.co-pkt');
+      const src = chip || card;
+      if (!src) return;
+      const ids = new Set((src.dataset.pktBeds || '').split(',').filter(Boolean));
+      const cid = src.dataset.pktCrop || null;
+      const vk = chip ? chip.dataset.pktVar || null : null;
+      const same = ids.size === pktHotBeds.size && [...ids].every(id => pktHotBeds.has(id)) && cid === pktHotCropId && vk === pktHotVarKey;
+      if (!same) { pktHotBeds = ids; pktHotCropId = cid; pktHotVarKey = vk; later(); }
+    });
+    packetsEl.addEventListener('click', e => {
+      const chip = e.target.closest && e.target.closest('.co-pkt-chip[data-pkt-planting]');
+      if (chip && chip.dataset.pktPlanting) { App.select({ type: 'planting', id: chip.dataset.pktPlanting }); return; }
+      const card = e.target.closest && e.target.closest('.co-pkt');
+      if (!card) return;
+      const firstBed = (card.dataset.pktBeds || '').split(',').filter(Boolean)[0];
+      if (firstBed) App.select({ type: 'bed', id: firstBed });
+    });
+
     // Cross-Farm Spotlight trigger from Crop library hover (Idea 10)
     const lib = $('libList');
     if (lib) {
@@ -1513,7 +2064,7 @@
     mo.observe(document.body, { attributes: true, attributeFilter: ['data-layout', 'data-view', 'data-sel'] });
     mo.observe(map, { attributes: true, attributeFilter: ['class'] });
     if ($('mapLabelToggle')) mo.observe($('mapLabelToggle'), { attributes: true, attributeFilter: ['aria-pressed'] });
-    if (root.LRFThumbs && root.LRFThumbs.on) root.LRFThumbs.on(() => { lastMedKey = ''; later(); });
+    if (root.LRFThumbs && root.LRFThumbs.on) root.LRFThumbs.on(() => { lastMedKey = ''; lastPktKey = ''; later(); });
     root.addEventListener('resize', later);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measured.clear(); later(); });
     later();
