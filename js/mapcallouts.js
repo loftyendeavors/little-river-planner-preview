@@ -1,27 +1,16 @@
-/* The map's words (issue #184): interactive preview of 15 cartographic label concepts + Claude 0.125 call-outs
+/* The map's words (issue #184): interactive preview of 20 cartographic & spatial label concepts + Claude 0.125 call-outs
  * and a true 2.6× Optical Magnifier Loupe at whole-farm zoom.
  *
- * Round 3 (LAB row):
- *   fisheye   — 1D Horizontal Mac-Dock / Xerox-PARC Optical Accordion inside the garden footprint
- *   rails     — 0° Dead-Level Alternating Top/Bottom CAD Dimension Rails (North halves up, South halves down)
- *   bands     — Apple Maps / National Geographic Dissolved Crop-Territory Cartography
- *   slice     — Live Horizontal Laser Cross-Section & Harvest-Stage Scanner across split beds
- *   packets   — Barn-Wall Seed Packet Photo Board synced 1:1 down to individual varieties
+ * Round 4 (FRONTIER):
+ *   compass   — True Live 90° Rotated Aerial Map (turns the actual satellite photo & beds 90° so vertical beds become horizontal!)
+ *   tilt      — 2.5D Perspective Diorama with counter-rotated upright 3D botanical field stakes
+ *   metro     — Harry Beck / Vignelli Topological Farm Subway Map with glowing cross-farm crop transit lines
+ *   loom      — Organic translucent watercolor Bézier silk ribbons fanning up to a photo-medallion gallery
+ *   walk      — Guided First-Person Headland Field Walk (←/→ stepper) with full-season past → now → next relay
  *
- * Round 2:
- *   photos    — Circular Crop Photo Medallions on beds & contiguous runs
- *   riffle    — Tactile Vinyl-Crate Riffle: gliding across vertical beds fans the bed under cursor open horizontally
- *   level     — 90° Leveled Horizontal Garden Blueprint Sheet with S ← · → N compass
- *   spotlight — Cross-Farm Crop Spotlight veil & horizontal callouts on bed OR Crop library hover
- *   index     — Monocle Editorial Right-Rail Field Index synced 1:1 with a gallery-pure aerial map
- *
- * Round 1:
- *   flags     — 45° Architectural Blueprint Flags + horizontal run brackets above vertical gardens
- *   pills     — Staggered In-Garden Horizontal Pills packed cleanly inside each garden footprint
- *   chips     — Compact horizontal 3-letter crop badges inside every bed & split-bed half
- *   strip     — Pure aerial map + synchronized left-to-right bottom Bed Strip
- *   along     — Crisp -90° along-bed labels inside vertical beds & split halves + level in E–W beds
- *   claude    — Original 0.125 leader-line call-outs preserved for instant side-by-side comparison
+ * Round 3 (LAB):      fisheye, rails, bands, slice, packets
+ * Round 2 (R2):       photos, riffle, level, spotlight, index
+ * Round 1 (R1):       flags, pills, chips, strip, along, claude
  *
  * Plus independent `Loupe` toggle: true 2.6× optical magnifying glass at whole-farm zoom.
  * Read-only: reads the map as drawn and the plan as it is, and writes nothing to either.
@@ -31,6 +20,13 @@
   const NS = 'http://www.w3.org/2000/svg', $ = id => document.getElementById(id);
   const RAIL = 4, MOST = 12, LENS = 44, LENS_MOST = 7, FAR = 2.4, LOUPE_FAR = 3.4, LOUPE_R = 102, LOUPE_Z = 2.6;
   const STYLE_KEY = 'lrf.map.labelStyle', LOUPE_KEY = 'lrf.map.loupe';
+  const FRONTIER_MODES = [
+    ['compass', 'Compass', 'True 90° rotated aerial map: turns the real satellite photo & vertical beds horizontal'],
+    ['tilt', 'Tilt', '2.5D perspective garden diorama with upright 3D botanical field stakes'],
+    ['metro', 'Metro', 'Whole-farm Harry Beck topological subway schematic with glowing crop transit lines'],
+    ['loom', 'Loom', 'Translucent watercolor Bézier silk ribbons fanning up to a photo-medallion gallery'],
+    ['walk', 'Walk', 'Guided bed-by-bed headland walk (←/→ keys) with full-season past → now → next relay']
+  ];
   const LAB_MODES = [
     ['fisheye', 'Fisheye', '1D horizontal Mac-Dock optical lens that widens beds in place while keeping neighbors visible'],
     ['rails', 'Rails', '0° dead-level alternating Top/Bottom CAD dimension rails (North halves up, South halves down)'],
@@ -53,16 +49,23 @@
     ['along', 'Along', 'Rotated along-bed crop names inside vertical beds & split halves'],
     ['claude', 'Claude', 'Original 0.125 leader-line call-outs for comparison']
   ];
-  const ALL_MODES = [...LAB_MODES, ...R2_MODES, ...R1_MODES];
-  let mode = 'fisheye', loupeOn = true;
+  const WAVES = [
+    ['frontier', 'Frontier', FRONTIER_MODES],
+    ['lab', 'Lab', LAB_MODES],
+    ['r2', 'R2', R2_MODES],
+    ['r1', 'R1', R1_MODES]
+  ];
+  const ALL_MODES = [...FRONTIER_MODES, ...LAB_MODES, ...R2_MODES, ...R1_MODES];
+  const waveOf = k => (WAVES.find(([, , list0]) => list0.some(([m]) => m === k)) || WAVES[0])[0];
+  let mode = 'compass', activeWave = 'frontier', loupeOn = true;
   try {
     const savedMode = root.localStorage.getItem(STYLE_KEY);
-    if (ALL_MODES.some(([k]) => k === savedMode)) mode = savedMode;
+    if (ALL_MODES.some(([k]) => k === savedMode)) { mode = savedMode; activeWave = waveOf(mode); }
     const savedLoupe = root.localStorage.getItem(LOUPE_KEY);
     if (savedLoupe === '0' || savedLoupe === '1') loupeOn = savedLoupe === '1';
   } catch (_) { /* a browser that keeps nothing uses defaults */ }
 
-  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, fisheyeEl, sliceEl, packetsEl, words, wordsSm, App;
+  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, fisheyeEl, sliceEl, packetsEl, compassEl, tiltEl, metroEl, loomBarEl, walkEl, words, wordsSm, App;
   let pointer = null, raf = 0, ROW = 24, pressed = false;
   let stripHover = false, stripGardenId = null, stripHotBedId = null, stripHotCrop = null, lastStripKey = '';
   let levelHover = false, levelGardenId = null, levelHotBedId = null, levelDismissedId = null, lastLvlKey = '';
@@ -70,6 +73,11 @@
   let feHover = false, feGardenId = null, feNorm = 0.5;
   let sliceHover = false, sliceGardenId = null, sliceHotBedId = null, sliceFrac = 0.30, lastSliceKey = '';
   let pktHotBeds = new Set(), pktHotCropId = null, pktHotVarKey = null, lastPktKey = '';
+  let compassAngle = 90, compassDx = 0, compassDy = 0, compassZoom = 1, compassDrag = null, lastCompassWorldKey = '';
+  let tiltHover = false, tiltGardenId = null, tiltHotBedId = null, tiltFlat = false, lastTiltKey = '';
+  let metroHotCropId = null, lastMetroKey = '';
+  let loomHover = false, loomGardenId = null, loomHotCrop = null, lastLoomKey = '';
+  let walkHover = false, walkGardenId = null, walkIdx = 4, lastWalkKey = '';
   let libSpot = null, lastMedKey = '';
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -120,7 +128,7 @@
   // Safe UI obstacle rects inside #map so titles, medallions, flags, rails, and cards never collide with UI chrome
   function uiObstacles(M) {
     const out = [];
-    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-slice', '.co-index', '.co-level', '.co-packets']) {
+    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-slice', '.co-walk', '.co-index', '.co-level', '.co-packets', '.co-loom-bar', '.co-compass-hud']) {
       const el = document.querySelector(sel);
       if (!el || el.hidden || (!el.offsetWidth && !el.offsetHeight)) continue;
       const r = el.getBoundingClientRect();
@@ -401,6 +409,446 @@
       }
     }
     return s;
+  }
+
+  // ── IDEA 17 (FRONTIER): True Live 90° Rotated Aerial Map (Compass) ──
+  function renderCompass(obstacles, W, Hh) {
+    const plan = App.state.plan, eng = App.state.engine;
+    const worldSrc = $('mapWorld');
+    if (!plan || !eng || !worldSrc) { compassEl.hidden = true; return; }
+
+    let svg = compassEl.querySelector('.co-compass-svg');
+    let hud = compassEl.querySelector('.co-compass-hud');
+    if (!svg) {
+      compassEl.innerHTML = '<svg class="co-compass-svg" aria-label="Rotated farm map"><g class="co-compass-world"></g><g class="co-compass-ink"></g></svg><div class="co-compass-hud"></div>';
+      svg = compassEl.querySelector('.co-compass-svg');
+      hud = compassEl.querySelector('.co-compass-hud');
+    }
+    svg.setAttribute('width', W);
+    svg.setAttribute('height', Hh);
+    const hasPhoto = map.classList.contains('on-photo');
+    compassEl.classList.toggle('on-photo', hasPhoto);
+    svg.classList.toggle('on-photo', hasPhoto);
+    svg.classList.toggle('photo-dim', map.classList.contains('photo-dim'));
+
+    const tf = worldSrc.getAttribute('transform') || '';
+    const tm = /translate\(([-\d.e]+)[,\s]+([-\d.e]+)\)/.exec(tf);
+    const sm = /scale\(([-\d.e]+)\)/.exec(tf);
+    const vx = tm ? +tm[1] : 0, vy = tm ? +tm[2] : 0, vz = sm ? +sm[1] : 1;
+    const worldCx = (W / 2 - vx) / Math.max(0.01, vz), worldCy = (Hh / 2 - vy) / Math.max(0.01, vz);
+
+    const photoSrc = $('mapPhoto'), platesSrc = $('mapPlates'), bedsSrc = $('mapBeds');
+    const photoVisible = photoSrc && photoSrc.style.display !== 'none' && map.classList.contains('on-photo');
+    const firstFill = bedsSrc && bedsSrc.querySelector('.bed-fill');
+    const srcKey = `${App.state.date ? App.state.date.valueOf() : ''}|${photoVisible ? 1 : 0}|${bedsSrc ? bedsSrc.childElementCount : 0}|${firstFill ? firstFill.getAttribute('fill') : ''}|${tf}`;
+    const worldG = svg.querySelector('.co-compass-world');
+
+    if (srcKey !== lastCompassWorldKey) {
+      lastCompassWorldKey = srcKey;
+      worldG.innerHTML = '';
+      for (const node of [photoSrc, platesSrc, bedsSrc]) {
+        if (!node) continue;
+        const cl = node.cloneNode(true);
+        cl.removeAttribute('id');
+        if (node === photoSrc && !photoVisible) cl.style.display = 'none';
+        for (const rm of cl.querySelectorAll('.bed-label, .bed-tag')) rm.remove();
+        worldG.appendChild(cl);
+      }
+    }
+
+    const zEff = vz * compassZoom;
+    worldG.setAttribute('transform', `translate(${(W / 2 + compassDx).toFixed(1)} ${(Hh / 2 + compassDy).toFixed(1)}) rotate(${compassAngle}) scale(${zEff.toFixed(4)}) translate(${(-worldCx).toFixed(1)} ${(-worldCy).toFixed(1)})`);
+    compassEl.hidden = false;
+
+    // Measure actual post-rotation screen bounding boxes and write dead-level 0° horizontal typography directly inside beds!
+    const C = compassEl.getBoundingClientRect();
+    const rel = r => ({ l: r.left - C.left, t: r.top - C.top, r: r.right - C.left, b: r.bottom - C.top, w: r.width, h: r.height, cx: r.left - C.left + r.width / 2, cy: r.top - C.top + r.height / 2 });
+    const plOf = new Map(plan.plantings.map(p => [String(p.id), p]));
+    const bedOf = new Map(plan.beds.map(b => [String(b.id), b]));
+    const gardenOf = new Map(plan.gardens.map(g => [String(g.id), g]));
+    let ink = '';
+
+    for (const gBed of worldG.querySelectorAll('g.bed')) {
+      const bed = bedOf.get(gBed.dataset.bed);
+      if (!bed || gBed.style.display === 'none') continue;
+      const baseEl = gBed.querySelector('.bed-base') || gBed;
+      const bb = rel(baseEl.getBoundingClientRect());
+      if (bb.r < 0 || bb.l > W || bb.b < 0 || bb.t > Hh) continue;
+      const fills = [...gBed.querySelectorAll('.bed-fill')];
+      const isCells = fills.length > 5 && bb.w < 160 && bb.h < 160 && new Set(fills.map(x => x.dataset.planting || x.dataset.crop)).size > 1;
+      if (isCells) continue;
+
+      const horiz = bb.w >= bb.h;
+      // Blueprint bed number along the clear left (or top) margin of each rotated bed
+      if (bed.bed && String(bed.bed).length <= 4 && (horiz ? bb.h >= 13 : bb.w >= 13)) {
+        const nx = horiz ? bb.l - 9 : bb.cx, ny = horiz ? bb.cy : bb.t - 7;
+        const nb = { l: nx - 9, r: nx + 9, t: ny - 7, b: ny + 7 };
+        if (nb.l > 4 && nb.r < W - 4 && nb.t > 4 && nb.b < Hh - 70 && !obstacles.some(o => hit(nb, o, 2))) {
+          ink += `<text class="co-bednum" x="${nx.toFixed(1)}" y="${ny.toFixed(1)}">${esc(bed.bed)}</text>`;
+        }
+      }
+
+      for (const f of fills) {
+        const fb = rel(f.getBoundingClientRect());
+        if (fb.r < 0 || fb.l > W || fb.b < 0 || fb.t > Hh) continue;
+        let crop = '', variety = '';
+        if (f.dataset.planting) {
+          const p = plOf.get(String(f.dataset.planting)), r = p && eng.calc(p);
+          if (r) { crop = r.c.name; variety = r.c.vname || ''; }
+        } else if (f.dataset.crop) {
+          const c = eng.crop(f.dataset.crop);
+          if (c) crop = c.name;
+        }
+        if (!crop) continue;
+        const fill = f.getAttribute('fill') || '';
+        const light = lum(fill) <= 0.21;
+        if (fb.w >= 32 && fb.h >= 13) {
+          const cls = fb.h >= 21 ? 'co-in' : 'co-in-sm';
+          const full = variety ? `${crop} · ${variety}` : crop;
+          const t = width(full, cls) + 12 <= fb.w ? full : width(crop, cls) + 12 <= fb.w ? crop : null;
+          if (t) ink += `<text class="${cls}${light ? ' light' : ''}" x="${fb.cx.toFixed(1)}" y="${fb.cy.toFixed(1)}">${esc(t)}</text>`;
+        } else if (fb.w >= 16 && fb.h >= 16) {
+          const code = cropCode(crop);
+          const cw = Math.min(28, Math.max(18, fb.w - 2));
+          ink += `<rect class="co-chip-bg${light ? ' dark' : ''}" x="${(fb.cx - cw / 2).toFixed(1)}" y="${(fb.cy - 7.5).toFixed(1)}" width="${cw.toFixed(1)}" height="15" rx="4"/>`;
+          ink += `<text class="co-chip-text${light ? ' light' : ''}" x="${fb.cx.toFixed(1)}" y="${fb.cy.toFixed(1)}">${esc(code)}</text>`;
+        }
+      }
+    }
+
+    // Dark-pill garden titles on rotated plates
+    const keptG = [];
+    for (const pl of worldG.querySelectorAll('.plate')) {
+      const g = gardenOf.get(pl.dataset.garden);
+      if (!g) continue;
+      const pb = rel(pl.getBoundingClientRect());
+      if (pb.r < 0 || pb.l > W || pb.b < 0 || pb.t > Hh) continue;
+      const w = width(g.name.toUpperCase(), 'co-gpill') + 14, h = 18;
+      for (const [cx, cy] of [[pb.l, pb.t - h - 5], [pb.l, pb.b + 5]]) {
+        const bx = { l: cx, r: cx + w, t: cy, b: cy + h };
+        if (bx.l < 4 || bx.r > W - 4 || bx.t < 4 || bx.b > Hh - 70) continue;
+        if (keptG.some(o => hit(bx, o, 4)) || obstacles.some(o => hit(bx, o, 3))) continue;
+        keptG.push(bx);
+        ink += `<g class="co-gpill"><rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="4"/><text x="${(cx + 7).toFixed(1)}" y="${(cy + h / 2).toFixed(1)}">${esc(g.name)}</text></g>`;
+        break;
+      }
+    }
+    svg.querySelector('.co-compass-ink').innerHTML = ink;
+
+    const arrow = compassAngle === 90 ? 'N →' : compassAngle === -90 ? '← N' : 'N ↑';
+    hud.innerHTML = `<span class="co-compass-rose">${arrow} · ${compassAngle}°</span><button type="button" class="co-compass-btn" data-cmp-ang="90" aria-pressed="${compassAngle === 90}">90° CW</button><button type="button" class="co-compass-btn" data-cmp-ang="-90" aria-pressed="${compassAngle === -90}">90° CCW</button><button type="button" class="co-compass-btn" data-cmp-ang="0" aria-pressed="${compassAngle === 0}">0° N</button><button type="button" class="co-compass-btn" data-cmp-reset="1">Reset</button>`;
+  }
+
+  // ── IDEA 18 (FRONTIER): 2.5D Perspective Diorama with Upright 3D Botanical Field Stakes (Tilt) ──
+  function renderTilt(G, hot) {
+    if (!G || G.beds.some(b => b.cells)) {
+      tiltEl.hidden = true;
+      lastTiltKey = '';
+      return;
+    }
+    tiltGardenId = String(G.g.id);
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+    const litId = tiltHotBedId || (hot && hot.b && hot.b.id) || '';
+
+    const key = tiltGardenId + '|' + (tiltFlat ? 'F' : 'D') + '|' + ordered.map(b => b.id + ':' + b.fills.map(f => f.plantingId + f.crop).join(',')).join(';');
+    if (key !== lastTiltKey) {
+      lastTiltKey = key;
+      let singleStagger = 0;
+      const colsHtml = ordered.map((b, colIdx) => {
+        const segs = bedSegments(b);
+        const segsHtml = segs.map(seg => `<div class="co-tilt-seg" style="flex:${Math.max(0.12, seg.frac).toFixed(3)};background:${seg.empty ? 'var(--surface)' : esc(seg.fill)}"></div>`).join('');
+        // Place upright counter-rotated 3D botanical stakes staggered in depth AND pin height so zero stakes collide!
+        const filled = segs.filter(x => !x.empty);
+        let acc = 0;
+        const stakes = [];
+        for (const seg of segs) {
+          const mid = acc + seg.frac / 2;
+          acc += seg.frac;
+          if (seg.empty) continue;
+          const isTall = (colIdx % 2 === 1);
+          let topPct;
+          if (filled.length >= 2) {
+            const isNorth = mid < 0.5;
+            topPct = isNorth ? (isTall ? 15 : 34) : (isTall ? 65 : 88);
+          } else if (seg.frac < 0.72) {
+            topPct = mid < 0.5 ? 24 : 78;
+          } else {
+            topPct = [18, 42, 66, 88][singleStagger++ % 4];
+          }
+          const sameCropSplit = filled.length >= 2 && filled.every(x => x.crop === seg.crop);
+          const tagTxt = sameCropSplit && seg.variety
+            ? `<b>${esc(seg.variety)}</b>`
+            : `<b>${esc(seg.crop)}</b>${seg.variety && filled.length === 1 && seg.frac >= 0.72 ? `<span>${esc(seg.variety)}</span>` : ''}`;
+          stakes.push(`<div class="co-stake${isTall ? ' tall' : ''}${litId === b.id ? ' hot' : ''}" data-tilt-bed="${esc(b.id)}" data-tilt-planting="${esc(seg.plantingId)}" style="top:${topPct}%"><div class="co-stake-tag"><i class="co-idx-sw" style="background:${esc(seg.fill || '#6d8a74')}"></i>${tagTxt}</div><div class="co-stake-pin"></div><div class="co-stake-dot"></div></div>`);
+        }
+        return `<div class="co-tilt-col${litId === b.id ? ' hot' : ''}" data-tilt-bed="${esc(b.id)}">${segsHtml}${stakes.join('')}<span class="co-tilt-num">${esc(b.n)}</span></div>`;
+      }).join('');
+      tiltEl.innerHTML = `<div class="co-tilt-hud"><b>${esc(G.name)}</b><span>2.5D Field Stakes · S (front) → N (back)</span><button type="button" class="co-compass-btn" data-tilt-angle="0" aria-pressed="${!tiltFlat}">48° Diorama</button><button type="button" class="co-compass-btn" data-tilt-angle="1" aria-pressed="${tiltFlat}">26° Low</button></div><div class="co-tilt-scene"><div class="co-tilt-board${tiltFlat ? ' flat' : ''}">${colsHtml}</div></div>`;
+    } else {
+      for (const col of tiltEl.querySelectorAll('.co-tilt-col')) col.classList.toggle('hot', col.dataset.tiltBed === litId);
+      for (const st of tiltEl.querySelectorAll('.co-stake')) st.classList.toggle('hot', st.dataset.tiltBed === litId);
+    }
+    tiltEl.hidden = false;
+  }
+
+  // ── IDEA 19 (FRONTIER): Harry Beck / Vignelli Topological Farm Subway Map (Metro) ──
+  function renderMetro(gardens) {
+    const allG = [...gardens.values()].filter(g => g.beds.length > 0);
+    if (!allG.length) { metroEl.hidden = true; lastMetroKey = ''; return; }
+    // Preserve approximate real geographic bands (North to South, then West to East) while collapsing empty lawn
+    const minY = Math.min(...allG.map(g => g.box.cy)), maxY = Math.max(...allG.map(g => g.box.cy));
+    const spanY = Math.max(1, maxY - minY);
+    const bandOf = g => Math.floor(((g.box.cy - minY) / spanY) * 3.2);
+    allG.sort((a, b) => bandOf(a) - bandOf(b) || a.box.cx - b.box.cx);
+
+    const activeCropId = (libSpot && libSpot.cropId) || metroHotCropId || '';
+    const key = allG.map(G => G.g.id + ':' + G.beds.map(b => b.id + b.fills.map(f => f.cropId).join(',')).join('|')).join(';');
+
+    if (key !== lastMetroKey) {
+      lastMetroKey = key;
+      const stationsHtml = allG.map(G => {
+        const isCells = G.beds.some(b => b.cells);
+        let body = '';
+        if (isCells) {
+          const byC = new Map();
+          for (const b of G.beds) {
+            for (const f of b.fills) {
+              if (!byC.has(f.cropId)) byC.set(f.cropId, { cropId: f.cropId, crop: f.crop, fill: f.fill, count: 0, bedId: b.id });
+              byC.get(f.cropId).count++;
+            }
+          }
+          const pills = [...byC.values()].sort((a, b) => b.count - a.count).slice(0, 12).map(x => `<button type="button" class="co-met-pill" data-met-crop="${esc(x.cropId)}" data-met-bed="${esc(x.bedId)}" data-met-fill="${esc(x.fill)}" data-met-name="${esc(x.crop)}"><i class="co-idx-sw" style="background:${esc(x.fill || '#6d8a74')}"></i><span>${esc(x.crop)}</span><small>×${x.count}</small></button>`).join('');
+          body = `<div class="co-met-pills">${pills}</div>`;
+        } else {
+          const up = G.beds.filter(b => b.up).length >= G.beds.length / 2;
+          const ordered = [...G.beds].sort((a, b) => up ? a.box.cx - b.box.cx : a.box.cy - b.box.cy);
+          body = ordered.map(b => {
+            const segs = up ? bedSegments(b).reverse() : bedSegments(b);
+            const cropIds = [...new Set(b.fills.map(f => f.cropId).filter(Boolean))].join(',');
+            const bar = segs.map(seg => {
+              const fl = Math.max(0.14, seg.frac).toFixed(3);
+              if (seg.empty) return `<span class="co-met-seg" style="flex:${fl};color:var(--muted)">—</span>`;
+              const ink = lum(seg.fill) > 0.21 ? '#13241c' : '#ffffff';
+              return `<span class="co-met-seg" data-met-crop="${esc(seg.cropId)}" data-met-planting="${esc(seg.plantingId)}" data-met-fill="${esc(seg.fill)}" data-met-name="${esc(seg.crop)}" style="flex:${fl};background:${esc(seg.fill)};color:${ink}">${esc(seg.crop)}</span>`;
+            }).join('');
+            return `<button type="button" class="co-met-row" data-met-bed="${esc(b.id)}" data-met-crops="${esc(cropIds)}"><span class="co-met-num">${esc(b.n)}</span><span class="co-met-bar">${bar}</span></button>`;
+          }).join('');
+        }
+        return `<section class="co-met-st" data-met-station="${esc(G.g.id)}"><header class="co-met-st-head"><span>${esc(G.name)}</span><span>${G.beds.length}</span></header><div class="co-met-st-body">${body}</div></section>`;
+      }).join('');
+      metroEl.innerHTML = `<div class="co-met-head"><b data-met-title>Farm Transit Map · All ${allG.length} Gardens Horizontal</b><small>Hover any crop to trace its subway line across the whole farm · click any bed to inspect</small></div><div class="co-met-stage"><svg class="co-met-lines" aria-hidden="true"></svg><div class="co-met-grid">${stationsHtml}</div></div>`;
+    }
+
+    metroEl.hidden = false;
+
+    // Update transit-line highlight + draw glowing 45°/90° Vignelli subway connections across matching stations
+    const stage = metroEl.querySelector('.co-met-stage');
+    const linesSvg = metroEl.querySelector('.co-met-lines');
+    const titleEl = metroEl.querySelector('[data-met-title]');
+    const stPts = [];
+    let matchCount = 0, lineColor = '#e4521b', lineName = '';
+
+    for (const st of metroEl.querySelectorAll('.co-met-st')) {
+      let stMatch = false;
+      for (const row of st.querySelectorAll('.co-met-row')) {
+        const ids = (row.dataset.metCrops || '').split(',').filter(Boolean);
+        const on = !!activeCropId && ids.includes(activeCropId);
+        row.classList.toggle('lit', on);
+        row.classList.toggle('dim', !!activeCropId && !on);
+        if (on) {
+          stMatch = true; matchCount++;
+          const seg = row.querySelector(`[data-met-crop="${CSS.escape(activeCropId)}"]`);
+          if (seg && !lineName) { lineName = seg.dataset.metName || ''; lineColor = seg.dataset.metFill || lineColor; }
+        }
+      }
+      for (const pill of st.querySelectorAll('.co-met-pill')) {
+        const on = !!activeCropId && pill.dataset.metCrop === activeCropId;
+        pill.classList.toggle('lit', on);
+        pill.classList.toggle('dim', !!activeCropId && !on);
+        if (on) {
+          stMatch = true; matchCount++;
+          if (!lineName) { lineName = pill.dataset.metName || ''; lineColor = pill.dataset.metFill || lineColor; }
+        }
+      }
+      st.classList.toggle('lit', stMatch);
+      if (stMatch && stage) {
+        const sr = stage.getBoundingClientRect(), r = st.getBoundingClientRect();
+        stPts.push({ x: r.left - sr.left + stage.scrollLeft + r.width / 2, y: r.top - sr.top + stage.scrollTop + 13 });
+      }
+    }
+
+    if (titleEl) {
+      titleEl.textContent = activeCropId && stPts.length
+        ? `${(lineName || 'Crop').toUpperCase()} LINE · ${stPts.length} ${stPts.length === 1 ? 'STATION' : 'STATIONS'} · ${matchCount} STOPS`
+        : `Farm Transit Map · All ${allG.length} Gardens Horizontal`;
+    }
+    if (linesSvg && stage) {
+      linesSvg.setAttribute('width', stage.scrollWidth);
+      linesSvg.setAttribute('height', stage.scrollHeight);
+      if (stPts.length >= 2) {
+        stPts.sort((a, b) => a.y - b.y || a.x - b.x);
+        let d = `M${stPts[0].x.toFixed(1)} ${stPts[0].y.toFixed(1)}`;
+        for (let i = 1; i < stPts.length; i++) {
+          const p0 = stPts[i - 1], p1 = stPts[i], dx = p1.x - p0.x, dy = p1.y - p0.y;
+          // Crisp 45°/90° Harry Beck octilinear elbow!
+          const diag = Math.min(Math.abs(dx), Math.abs(dy));
+          const mx = p0.x + Math.sign(dx) * diag, my = p0.y + Math.sign(dy) * diag;
+          d += `L${mx.toFixed(1)} ${my.toFixed(1)}L${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+        }
+        const stops = stPts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6" fill="#ffffff" stroke="${esc(lineColor)}" stroke-width="3.5"/>`).join('');
+        linesSvg.innerHTML = `<path d="${d}" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${esc(lineColor)}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>${stops}`;
+      } else {
+        linesSvg.innerHTML = '';
+      }
+    }
+  }
+
+  // ── IDEA 20 (FRONTIER): Organic Translucent Watercolor Bézier Silk Ribbons (Loom) ──
+  function renderLoom(G, hot, obstacles, W, Hh, ox, oy) {
+    if (!G || G.beds.some(b => b.cells)) {
+      loomBarEl.hidden = true;
+      lastLoomKey = '';
+      return '';
+    }
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    if (!up) { loomBarEl.hidden = true; return ''; }
+    loomGardenId = String(G.g.id);
+
+    const runs = cropRuns(G).filter(r => !r.empty);
+    if (!runs.length) { loomBarEl.hidden = true; return ''; }
+    const activeCrop = loomHotCrop || (hot && hot.b && hot.b.garden === loomGardenId && hot.crop) || '';
+
+    const key = loomGardenId + '|' + runs.map(r => `${r.crop}:${r.beds.length}`).join(',');
+    if (key !== lastLoomKey) {
+      lastLoomKey = key;
+      loomBarEl.innerHTML = runs.map(r => {
+        const url = thumbUrl(r.cropId, r.varietyId);
+        const init = (r.crop || '?').trim().slice(0, 1).toUpperCase();
+        const dark = lum(r.fill) > 0.21;
+        const pic = url
+          ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(r.fill || '#5b7f64')}" data-dark="${dark ? '1' : '0'}">`
+          : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(r.fill || '#5b7f64')}">${esc(init)}</span>`;
+        const vars = [...new Set(r.beds.flatMap(b => b.fills.map(f => f.variety)).filter(Boolean))];
+        const subTxt = `${r.num ? 'Beds ' + r.num : r.beds.length + ' beds'}${vars.length ? ' · ' + vars.slice(0, 3).join(', ') + (vars.length > 3 ? ` +${vars.length - 3}` : '') : ''}`;
+        const firstBed = r.beds[0] ? r.beds[0].id : '';
+        return `<button type="button" class="co-loom-card${activeCrop === r.crop ? ' hot' : ''}" data-loom-crop="${esc(r.crop)}" data-loom-bed="${esc(firstBed)}"><span class="co-loom-pic">${pic}</span><b>${esc(r.crop)}</b>${r.beds.length > 1 ? `<small>×${r.beds.length}</small>` : ''}<span class="co-loom-sub" hidden>${esc(subTxt)}</span></button>`;
+      }).join('');
+    }
+    for (const card of loomBarEl.querySelectorAll('.co-loom-card')) {
+      const isOn = !!activeCrop && card.dataset.loomCrop === activeCrop;
+      card.classList.toggle('hot', isOn);
+      const sub = card.querySelector('.co-loom-sub');
+      if (sub) sub.hidden = !isOn;
+    }
+
+    loomBarEl.hidden = false;
+    const bw = loomBarEl.offsetWidth || 420;
+    const swRect = switcher && !switcher.hidden ? switcher.getBoundingClientRect() : null;
+    const M = map.getBoundingClientRect();
+    const ly = Math.max(76, Math.min(Hh - 120, G.box.t - 76));
+    const minLeft = swRect && ly < (swRect.bottom - M.top + 8) ? (swRect.right - M.left + 12) : 12;
+    const lx = Math.max(minLeft, Math.min(W - bw - 12, G.box.cx - bw / 2));
+    loomBarEl.style.left = (ox + lx).toFixed(1) + 'px';
+    loomBarEl.style.top = (oy + ly).toFixed(1) + 'px';
+
+    // Measure actual card positions and weave sweeping translucent watercolor Bézier ribbons down into each bed!
+    let svg = '';
+    const cards = [...loomBarEl.querySelectorAll('.co-loom-card')];
+    runs.forEach((r, idx) => {
+      const card = cards[idx];
+      if (!card) return;
+      const cr = card.getBoundingClientRect();
+      const mx = cr.left - M.left + cr.width / 2, my = cr.bottom - M.top - 1;
+      const isOn = !!activeCrop && activeCrop === r.crop;
+      const op = activeCrop ? (isOn ? 0.78 : 0.14) : 0.44;
+      const strokeOp = activeCrop ? (isOn ? 0.95 : 0.20) : 0.65;
+      const fill = r.fill || '#6d8a74';
+      for (const b of r.beds) {
+        const y0 = my, y1 = b.box.t, midY = y0 + (y1 - y0) * 0.52;
+        const d = `M${(mx - 5.5).toFixed(1)} ${y0.toFixed(1)}C${(mx - 5.5).toFixed(1)} ${midY.toFixed(1)} ${(b.box.l + 1).toFixed(1)} ${midY.toFixed(1)} ${(b.box.l + 1).toFixed(1)} ${y1.toFixed(1)}L${(b.box.r - 1).toFixed(1)} ${y1.toFixed(1)}C${(b.box.r - 1).toFixed(1)} ${midY.toFixed(1)} ${(mx + 5.5).toFixed(1)} ${midY.toFixed(1)} ${(mx + 5.5).toFixed(1)} ${y0.toFixed(1)}Z`;
+        svg += `<path class="co-loom-ribbon" d="${d}" fill="${esc(fill)}" fill-opacity="${op}" stroke="${isOn ? '#ffffff' : esc(fill)}" stroke-width="${isOn ? 1.5 : 1}" stroke-opacity="${strokeOp}"/>`;
+        if (isOn) svg += `<rect class="co-hot-ring" x="${(b.box.l - 1.5).toFixed(1)}" y="${(b.box.t - 1.5).toFixed(1)}" width="${(b.box.w + 3).toFixed(1)}" height="${(b.box.h + 3).toFixed(1)}" rx="3"/>`;
+      }
+    });
+    return svg;
+  }
+
+  // ── IDEA 21 (FRONTIER): Guided First-Person Headland Field Walk HUD (Walk) ──
+  function renderWalk(G, W, Hh) {
+    if (!G || G.beds.some(b => b.cells)) {
+      walkEl.hidden = true;
+      lastWalkKey = '';
+      return '';
+    }
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+    if (!ordered.length) { walkEl.hidden = true; return ''; }
+
+    if (walkGardenId !== String(G.g.id)) {
+      walkGardenId = String(G.g.id);
+      const firstPlanted = ordered.findIndex(b => b.fills.length > 0);
+      walkIdx = Math.min(ordered.length - 1, firstPlanted >= 0 ? Math.min(ordered.length - 1, firstPlanted + 3) : 0);
+    }
+    walkIdx = ((walkIdx % ordered.length) + ordered.length) % ordered.length;
+    const b = ordered[walkIdx];
+    const prevB = ordered[(walkIdx - 1 + ordered.length) % ordered.length];
+    const nextB = ordered[(walkIdx + 1) % ordered.length];
+
+    // Full-season chronological succession relay for this exact bed (Past → Now → Next!)
+    const plan = App.state.plan, eng = App.state.engine;
+    const curDay = App.state.date instanceof Date ? App.state.date : new Date();
+    const fmtShort = d => d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+    const yearPlantings = (plan.plantings || [])
+      .filter(p => String(p.bedId) === b.id)
+      .map(p => ({ p, r: eng.calc(p) }))
+      .filter(x => x.r && x.r.field)
+      .sort((a, c) => a.r.field - c.r.field);
+    const activeIds = new Set(b.fills.map(f => f.plantingId).filter(Boolean));
+
+    const key = `${walkGardenId}|${b.id}|${curDay.valueOf()}|${b.fills.map(f => f.plantingId + f.stage).join(',')}`;
+    if (key !== lastWalkKey) {
+      lastWalkKey = key;
+      const segs = bedSegments(b).filter(x => !x.empty);
+      const nowHtml = segs.length
+        ? segs.map((seg, i) => {
+          const url = thumbUrl(seg.cropId, seg.varietyId);
+          const init = (seg.crop || '?').trim().slice(0, 1).toUpperCase();
+          const dark = lum(seg.fill) > 0.21;
+          const thumb = url
+            ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer">`
+            : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(seg.fill || '#5b7f64')}">${esc(init)}</span>`;
+          const fillMatch = b.fills.find(f => f.plantingId === seg.plantingId) || b.fills[i];
+          const halfLbl = segs.length > 1 ? (i === 0 ? (up ? 'N · ' : 'W · ') : (up ? 'S · ' : 'E · ')) : '';
+          const stageTxt = fillMatch && fillMatch.stage ? ` · ${fillMatch.stage}` : '';
+          return `<button type="button" class="co-wk-seg" data-wk-planting="${esc(seg.plantingId)}" data-wk-bed="${esc(b.id)}"><span class="co-wk-thumb">${thumb}</span><span class="co-wk-info"><b>${esc(seg.crop)}</b><span>${esc(halfLbl + (seg.variety || 'Standard') + stageTxt)}</span></span></button>`;
+        }).join('')
+        : `<button type="button" class="co-wk-seg" data-wk-bed="${esc(b.id)}"><span class="co-wk-info"><b>Empty bed</b><span>Open on ${esc(fmtShort(curDay))}</span></span></button>`;
+
+      // Group same-day same-crop split waves cleanly in the relay strip
+      const relayGroups = [];
+      for (const { p, r } of yearPlantings) {
+        const dt = fmtShort(r.field), gKey = `${r.c.name}|${dt}`;
+        const prev = relayGroups.find(x => x.k === gKey);
+        if (prev) { prev.n++; if (activeIds.has(String(p.id))) prev.isNow = true; continue; }
+        relayGroups.push({ k: gKey, id: String(p.id), name: r.c.name, dt, fill: eng.cropColor(r.c), n: 1, isNow: activeIds.has(String(p.id)) });
+      }
+      const relayChips = relayGroups.slice(0, 6).map(x => `<button type="button" class="co-wk-rchip${x.isNow ? ' now' : ''}" data-wk-planting="${esc(x.id)}"><i class="co-idx-sw" style="background:${esc(x.fill)}"></i><span>${esc(x.name)}${x.n > 1 ? ` ×${x.n}` : ''}</span><small>${esc(x.dt)}</small></button>`).join('') || '<span class="co-wk-relay-lab">No other plantings scheduled this year</span>';
+
+      walkEl.innerHTML = `<div class="co-wk-nav"><button type="button" class="co-wk-step" data-wk-dir="-1">← Bed ${esc(prevB.n)}</button><div class="co-wk-title"><b>Bed ${esc(b.n)}</b><small>${esc(G.name)} · ${walkIdx + 1}/${ordered.length} · ← →</small></div><button type="button" class="co-wk-step" data-wk-dir="1">Bed ${esc(nextB.n)} →</button></div><div class="co-wk-now">${nowHtml}</div><div class="co-wk-relay"><span class="co-wk-relay-lab">Full-Season Relay on Bed ${esc(b.n)}</span><div class="co-wk-relay-row">${relayChips}</div></div>`;
+    }
+    walkEl.hidden = false;
+
+    // Soft spotlight veil highlighting ONLY the active walked bed (+ gentle neighbor context!)
+    const pad = 4;
+    const cutout = `<rect x="${(b.box.l - pad).toFixed(1)}" y="${(b.box.t - pad).toFixed(1)}" width="${(b.box.w + pad * 2).toFixed(1)}" height="${(b.box.h + pad * 2).toFixed(1)}" rx="4" fill="#000000"/>`;
+    const neigh = [ordered[walkIdx - 1], ordered[walkIdx + 1]].filter(Boolean).map(nb => `<rect x="${(nb.box.l - 2).toFixed(1)}" y="${(nb.box.t - 2).toFixed(1)}" width="${(nb.box.w + 4).toFixed(1)}" height="${(nb.box.h + 4).toFixed(1)}" rx="4" fill="#666666"/>`).join('');
+    const badgeW = 54, bx = Math.max(8, Math.min(W - badgeW - 8, b.box.cx - badgeW / 2)), by = Math.min(Hh - 96, b.box.b + 6);
+    const beacon = `<rect class="co-hot-ring" x="${(b.box.l - 2).toFixed(1)}" y="${(b.box.t - 2).toFixed(1)}" width="${(b.box.w + 4).toFixed(1)}" height="${(b.box.h + 4).toFixed(1)}" rx="4"/><rect class="co-slice-cap" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${badgeW}" height="18" rx="4"/><text class="co-slice-cap-txt" x="${(bx + badgeW / 2).toFixed(1)}" y="${(by + 9).toFixed(1)}">Bed ${esc(b.n)}</text>`;
+    return `<defs><mask id="coWalkMask"><rect x="0" y="0" width="${W}" height="${Hh}" fill="#ffffff"/>${neigh}${cutout}</mask></defs><rect class="co-spot-veil" x="0" y="0" width="${W}" height="${Hh}" mask="url(#coWalkMask)"/>${beacon}`;
   }
 
   // ── IDEA 12 (LAB): 1D Horizontal Mac-Dock Fisheye Optical Accordion inside the garden plate ──
@@ -1403,7 +1851,7 @@
 
   // ── IDEA 5: True 2.6× Optical Magnifier Loupe at whole-farm zoom ──
   function renderLoupe(gardens, beds, hot, W, Hh) {
-    if (!pointer || pressed || !loupeOn || mode === 'claude' || mode === 'spotlight' || (fisheyeEl && !fisheyeEl.hidden) || ftPx() >= LOUPE_FAR || map.classList.contains('lens-on')) {
+    if (!pointer || pressed || !loupeOn || mode === 'claude' || mode === 'spotlight' || mode === 'compass' || mode === 'tilt' || mode === 'metro' || mode === 'walk' || (fisheyeEl && !fisheyeEl.hidden) || ftPx() >= LOUPE_FAR || map.classList.contains('lens-on')) {
       loupeEl.hidden = true;
       document.body.classList.remove('co-loupe-on');
       return;
@@ -1599,7 +2047,8 @@
       list.hidden = true; lens.hidden = true; stripEl.hidden = true; loupeEl.hidden = true;
       medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
       fisheyeEl.hidden = true; sliceEl.hidden = true; packetsEl.hidden = true;
-      document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open', 'co-slice-open');
+      compassEl.hidden = true; tiltEl.hidden = true; metroEl.hidden = true; loomBarEl.hidden = true; walkEl.hidden = true;
+      document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open');
     };
     if (!active) return clearAll();
 
@@ -1620,7 +2069,8 @@
     if (mode === 'claude') {
       stripEl.hidden = true; loupeEl.hidden = true; medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
       fisheyeEl.hidden = true; sliceEl.hidden = true; packetsEl.hidden = true;
-      document.body.classList.remove('co-loupe-on', 'co-strip-open', 'co-slice-open');
+      compassEl.hidden = true; tiltEl.hidden = true; metroEl.hidden = true; loomBarEl.hidden = true; walkEl.hidden = true;
+      document.body.classList.remove('co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open');
       paintClaude(gardens, beds, over, hot, W, Hh);
       return;
     }
@@ -1633,13 +2083,36 @@
     if (mode !== 'level') { levelEl.hidden = true; lastLvlKey = ''; }
     if (mode !== 'strip') { stripEl.hidden = true; lastStripKey = ''; document.body.classList.remove('co-strip-open'); }
     if (mode !== 'slice') { sliceEl.hidden = true; lastSliceKey = ''; document.body.classList.remove('co-slice-open'); }
+    if (mode !== 'walk') { walkEl.hidden = true; lastWalkKey = ''; document.body.classList.remove('co-walk-open'); }
     if (mode !== 'index') { indexEl.hidden = true; lastIdxKey = ''; }
     if (mode !== 'packets') { packetsEl.hidden = true; lastPktKey = ''; }
-    if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level' && mode !== 'fisheye' && mode !== 'slice') spotHintEl.hidden = true;
+    if (mode !== 'compass') { compassEl.hidden = true; lastCompassWorldKey = ''; }
+    if (mode !== 'tilt') { tiltEl.hidden = true; lastTiltKey = ''; }
+    if (mode !== 'metro') { metroEl.hidden = true; lastMetroKey = ''; }
+    if (mode !== 'loom') { loomBarEl.hidden = true; lastLoomKey = ''; }
+    if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level' && mode !== 'fisheye' && mode !== 'slice' && mode !== 'tilt' && mode !== 'loom' && mode !== 'walk') spotHintEl.hidden = true;
 
     const lensOn = map.classList.contains('lens-on');
     const deep = ftPx() >= 5.5;
     let ringSvg = '', hideTip = false;
+
+    // Full-stage Frontier views (Compass 90° aerial map, Metro topological subway map)
+    if (!lensOn && mode === 'compass') {
+      list.hidden = true;
+      document.body.classList.add('co-focus');
+      layer.querySelector('.co-ink').innerHTML = '';
+      renderCompass(uiObstacles(M), W, Hh);
+      renderLoupe(gardens, beds, hot, W, Hh);
+      return;
+    }
+    if (!lensOn && mode === 'metro') {
+      list.hidden = true;
+      document.body.classList.add('co-focus');
+      layer.querySelector('.co-ink').innerHTML = '';
+      renderMetro(gardens);
+      renderLoupe(gardens, beds, hot, W, Hh);
+      return;
+    }
 
     // 1. Render docked panels FIRST so uiObstacles(M) knows their exact bounds
     if (!lensOn && mode === 'strip') {
@@ -1654,6 +2127,27 @@
       ringSvg += renderSlice(sliceG, hot);
       if (!sliceG) {
         spotHintEl.innerHTML = '<span>Hover or zoom into any garden to slice across beds & harvest stages</span>';
+        spotHintEl.hidden = false;
+      } else {
+        spotHintEl.hidden = true;
+      }
+    } else if (!lensOn && mode === 'walk') {
+      const walkG = pickFocusedGarden(gardens, over, walkHover, walkGardenId, W, Hh, true);
+      hideTip = !!walkG;
+      document.body.classList.toggle('co-walk-open', !!walkG);
+      ringSvg += renderWalk(walkG, W, Hh);
+      if (!walkG) {
+        spotHintEl.innerHTML = '<span>Hover or zoom into any garden to start a guided bed-by-bed field walk</span>';
+        spotHintEl.hidden = false;
+      } else {
+        spotHintEl.hidden = true;
+      }
+    } else if (!lensOn && mode === 'tilt') {
+      const tiltG = pickFocusedGarden(gardens, over, tiltHover, tiltGardenId, W, Hh, true);
+      hideTip = !!tiltG;
+      renderTilt(tiltG, hot);
+      if (!tiltG) {
+        spotHintEl.innerHTML = '<span>Hover or zoom into any garden to view its 2.5D upright field-stake diorama</span>';
         spotHintEl.hidden = false;
       } else {
         spotHintEl.hidden = true;
@@ -1674,8 +2168,8 @@
     } else if (!lensOn && mode === 'packets') {
       ringSvg += renderPackets(gardens, hot, W, Hh);
     } else {
-      stripEl.hidden = true; sliceEl.hidden = true; levelEl.hidden = true; indexEl.hidden = true; packetsEl.hidden = true;
-      document.body.classList.remove('co-strip-open', 'co-slice-open');
+      stripEl.hidden = true; sliceEl.hidden = true; walkEl.hidden = true; tiltEl.hidden = true; levelEl.hidden = true; indexEl.hidden = true; packetsEl.hidden = true;
+      document.body.classList.remove('co-strip-open', 'co-slice-open', 'co-walk-open');
     }
 
     const obstacles = uiObstacles(M);
@@ -1704,7 +2198,7 @@
           s += drawChips(G, hot, obstacles, W, Hh, deep);
         } else if (mode === 'along') {
           s += drawAlong(G, hot, obstacles, W, Hh, deep);
-        } else if (mode === 'strip' || mode === 'slice' || mode === 'index' || mode === 'level' || mode === 'photos' || mode === 'packets') {
+        } else if (mode === 'strip' || mode === 'slice' || mode === 'walk' || mode === 'tilt' || mode === 'loom' || mode === 'index' || mode === 'level' || mode === 'photos' || mode === 'packets') {
           s += drawBedNumbers(G, hot, obstacles, W, Hh);
           if ((mode === 'strip' || mode === 'slice') && gardenPitch(G) < 14) s += drawWideRunBlocks(G);
         } else if (mode === 'riffle' || mode === 'fisheye') {
@@ -1719,6 +2213,17 @@
       }
       if (mode === 'photos') {
         renderPhotos(gardens, hot, obstacles, W, Hh, ox, oy);
+      } else if (mode === 'loom') {
+        const loomG = pickFocusedGarden(gardens, over, loomHover, loomGardenId, W, Hh, true);
+        if (loomG) {
+          flagSideByGarden.set(loomG.g.id, 'above');
+          s += renderLoom(loomG, hot, obstacles, W, Hh, ox, oy);
+          spotHintEl.hidden = true;
+        } else {
+          loomBarEl.hidden = true;
+          spotHintEl.innerHTML = '<span>Hover or zoom into a vertical garden to weave its crop silk ribbons</span>';
+          spotHintEl.hidden = false;
+        }
       } else if (mode === 'riffle') {
         const opened = renderRiffle(hot, gardens, obstacles, W, Hh, ox, oy);
         if (opened) hideTip = true;
@@ -1740,10 +2245,10 @@
       }
     } else {
       for (const G of gardens.values()) s += drawBedNumbers(G, hot, obstacles, W, Hh);
-      medallionsEl.hidden = true; riffleEl.hidden = true; fisheyeEl.hidden = true; spotHintEl.hidden = true;
+      medallionsEl.hidden = true; riffleEl.hidden = true; fisheyeEl.hidden = true; loomBarEl.hidden = true; spotHintEl.hidden = true;
     }
 
-    // 3. Clamped dark-pill garden titles (never collide with beds, flags, rails, toolbars, panels, or #mapBar)
+    // 3. Clamped dark-pill garden titles (never collide with beds, flags, rails, loom, toolbars, panels, or #mapBar)
     const bedBoxes = beds.map(b => b.box);
     for (const G of [...gardens.values()].sort((a, b) => b.beds.length - a.beds.length)) {
       const b = G.box;
@@ -1772,8 +2277,8 @@
       s += drawSpotlight(gardens, beds, hot, obstacles, W, Hh);
     }
 
-    // 5. Wire-free container card on crate/tower yards (except Strip / Index / Packets / Spotlight which handle them directly)
-    const allowContainerCard = !lensOn && !pressed && mode !== 'strip' && mode !== 'index' && mode !== 'packets' && mode !== 'spotlight';
+    // 5. Wire-free container card on crate/tower yards (except Strip / Index / Packets / Spotlight / Tilt / Walk)
+    const allowContainerCard = !lensOn && !pressed && mode !== 'strip' && mode !== 'index' && mode !== 'packets' && mode !== 'spotlight' && mode !== 'tilt' && mode !== 'walk';
     const isContainerFocus = allowContainerCard && over && over.beds.some(b => b.cells);
     if (isContainerFocus) {
       hideTip = true;
@@ -1789,15 +2294,27 @@
     renderLoupe(gardens, beds, hot, W, Hh);
   }
 
+  function syncSwitcherUI() {
+    if (!switcher) return;
+    for (const t of switcher.querySelectorAll('[data-co-wave]')) {
+      t.setAttribute('aria-selected', String(t.dataset.coWave === activeWave));
+    }
+    const row2 = switcher.querySelector('[data-co-modes]');
+    if (row2) {
+      const wave = WAVES.find(([k]) => k === activeWave) || WAVES[0];
+      row2.replaceChildren(makeModeButtons(wave[2]));
+    }
+  }
+
   function setMode(next) {
     if (!ALL_MODES.some(([k]) => k === next)) return;
     mode = next;
+    activeWave = waveOf(mode);
     levelDismissedId = null;
     feHover = false;
+    compassDx = 0; compassDy = 0; compassZoom = 1;
     try { root.localStorage.setItem(STYLE_KEY, mode); } catch (_) { /* ignore */ }
-    if (switcher) {
-      for (const b of switcher.querySelectorAll('[data-co-mode]')) b.setAttribute('aria-pressed', String(b.dataset.coMode === mode));
-    }
+    syncSwitcherUI();
     later();
   }
   function setLoupe(next) {
@@ -1834,11 +2351,27 @@
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Bed label style');
 
+    // Row 1: Compact 4-wave category tabs (Frontier | Lab | R2 | R1) + Loupe toggle
     const row1 = document.createElement('div');
     row1.className = 'co-sw-row';
-    const lab1 = document.createElement('span');
-    lab1.className = 'co-sw-lab fresh';
-    lab1.textContent = 'Lab';
+    const tabs = document.createElement('div');
+    tabs.className = 'co-sw-seg';
+    tabs.setAttribute('role', 'tablist');
+    for (const [key, label, list0] of WAVES) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'co-sw-tab';
+      tab.role = 'tab';
+      tab.dataset.coWave = key;
+      tab.setAttribute('aria-selected', String(key === activeWave));
+      tab.textContent = label;
+      tab.addEventListener('click', () => {
+        activeWave = key;
+        if (!list0.some(([k]) => k === mode)) setMode(list0[0][0]);
+        else syncSwitcherUI();
+      });
+      tabs.append(tab);
+    }
     const sep = document.createElement('span');
     sep.className = 'co-sw-sep';
     const lbtn = document.createElement('button');
@@ -1849,23 +2382,16 @@
     lbtn.title = 'True 2.6× magnifying loupe at whole-farm zoom';
     lbtn.textContent = 'Loupe';
     lbtn.addEventListener('click', () => setLoupe(!loupeOn));
-    row1.append(lab1, makeModeButtons(LAB_MODES), sep, lbtn);
+    row1.append(tabs, sep, lbtn);
 
+    // Row 2: Active wave's 5–6 concept buttons
     const row2 = document.createElement('div');
     row2.className = 'co-sw-row';
-    const lab2 = document.createElement('span');
-    lab2.className = 'co-sw-lab';
-    lab2.textContent = 'R2';
-    row2.append(lab2, makeModeButtons(R2_MODES));
+    row2.dataset.coModes = '1';
+    const wave = WAVES.find(([k]) => k === activeWave) || WAVES[0];
+    row2.append(makeModeButtons(wave[2]));
 
-    const row3 = document.createElement('div');
-    row3.className = 'co-sw-row';
-    const lab3 = document.createElement('span');
-    lab3.className = 'co-sw-lab';
-    lab3.textContent = 'R1';
-    row3.append(lab3, makeModeButtons(R1_MODES));
-
-    bar.append(row1, row2, row3);
+    bar.append(row1, row2);
     return bar;
   }
 
@@ -1889,33 +2415,131 @@
     fisheyeEl = document.createElement('div'); fisheyeEl.className = 'co-fisheye'; fisheyeEl.hidden = true; fisheyeEl.setAttribute('aria-label', 'Fisheye bed lens');
     sliceEl = document.createElement('div'); sliceEl.className = 'co-slice'; sliceEl.hidden = true; sliceEl.setAttribute('aria-label', 'Cross-section scanner');
     packetsEl = document.createElement('div'); packetsEl.className = 'co-packets'; packetsEl.hidden = true; packetsEl.setAttribute('aria-label', 'Seed packet board');
+    compassEl = document.createElement('div'); compassEl.className = 'co-compass'; compassEl.hidden = true; compassEl.setAttribute('aria-label', 'Rotated map canvas');
+    tiltEl = document.createElement('div'); tiltEl.className = 'co-tilt'; tiltEl.hidden = true; tiltEl.setAttribute('aria-label', '2.5D garden diorama');
+    metroEl = document.createElement('div'); metroEl.className = 'co-metro'; metroEl.hidden = true; metroEl.setAttribute('aria-label', 'Farm transit map');
+    loomBarEl = document.createElement('div'); loomBarEl.className = 'co-loom-bar'; loomBarEl.hidden = true; loomBarEl.setAttribute('aria-label', 'Crop loom gallery');
+    walkEl = document.createElement('div'); walkEl.className = 'co-walk'; walkEl.hidden = true; walkEl.setAttribute('aria-label', 'Field walk controls');
     switcher = buildSwitcher();
-    host.append(layer, medallionsEl, list, lens, stripEl, sliceEl, riffleEl, fisheyeEl, levelEl, spotHintEl, indexEl, packetsEl, loupeEl, switcher);
+    host.append(compassEl, layer, medallionsEl, tiltEl, metroEl, loomBarEl, list, lens, stripEl, sliceEl, walkEl, riffleEl, fisheyeEl, levelEl, spotHintEl, indexEl, packetsEl, loupeEl, switcher);
 
-    // Graceful fallback if a remote medallion or packet photo fails to load
-    medallionsEl.addEventListener('error', e => {
-      const img = e.target;
-      if (!img || !img.classList || !img.classList.contains('co-med-img')) return;
-      const span = document.createElement('span');
-      span.className = 'co-med-init' + (img.dataset.dark === '1' ? ' dark' : '');
-      span.style.background = img.dataset.fill || '#5b7f64';
-      span.textContent = img.dataset.init || '?';
-      img.replaceWith(span);
-    }, true);
-    packetsEl.addEventListener('error', e => {
+    // Graceful photo fallbacks across Medallions, Packets, Loom, and Walk
+    const photoFallback = cls => e => {
       const img = e.target;
       if (!img || img.tagName !== 'IMG') return;
       const span = document.createElement('span');
-      span.className = 'co-pkt-init' + (img.dataset.dark === '1' ? ' dark' : '');
+      span.className = cls + (img.dataset.dark === '1' ? ' dark' : '');
       span.style.background = img.dataset.fill || '#5b7f64';
       span.textContent = img.dataset.init || '?';
       img.replaceWith(span);
-    }, true);
+    };
+    medallionsEl.addEventListener('error', photoFallback('co-med-init'), true);
+    loomBarEl.addEventListener('error', photoFallback('co-med-init'), true);
+    packetsEl.addEventListener('error', photoFallback('co-pkt-init'), true);
 
     // Clicking a garden name zooms into that garden
     layer.addEventListener('click', e => {
       const t = e.target.closest && e.target.closest('.co-garden, .co-gpill');
       if (t && root.LRFMap && root.LRFMap.fitGarden) root.LRFMap.fitGarden(t.dataset.garden, true);
+    });
+
+    // Idea 17: Interactive Compass 90° rotated aerial map (drag, zoom, angle buttons, click-to-inspect)
+    compassEl.addEventListener('click', e => {
+      const angBtn = e.target.closest && e.target.closest('[data-cmp-ang]');
+      if (angBtn) { compassAngle = +angBtn.dataset.cmpAng; later(); return; }
+      if (e.target.closest && e.target.closest('[data-cmp-reset]')) { compassAngle = 90; compassDx = 0; compassDy = 0; compassZoom = 1; later(); return; }
+      if (compassDrag && compassDrag.moved) return;
+      const fill = e.target.closest && e.target.closest('[data-planting]');
+      if (fill && fill.dataset.planting) { App.select({ type: 'planting', id: fill.dataset.planting }); return; }
+      const bed = e.target.closest && e.target.closest('g.bed[data-bed]');
+      if (bed && bed.dataset.bed) App.select({ type: 'bed', id: bed.dataset.bed });
+    });
+    compassEl.addEventListener('pointerdown', e => {
+      if (e.target.closest && e.target.closest('.co-compass-hud')) return;
+      compassDrag = { x0: e.clientX, y0: e.clientY, dx0: compassDx, dy0: compassDy, moved: false };
+      compassEl.classList.add('dragging');
+    });
+    root.addEventListener('pointermove', e => {
+      if (!compassDrag) return;
+      const dx = e.clientX - compassDrag.x0, dy = e.clientY - compassDrag.y0;
+      if (Math.hypot(dx, dy) > 4) compassDrag.moved = true;
+      compassDx = compassDrag.dx0 + dx; compassDy = compassDrag.dy0 + dy;
+      later();
+    });
+    root.addEventListener('pointerup', () => {
+      if (compassDrag) {
+        compassEl.classList.remove('dragging');
+        const was = compassDrag;
+        setTimeout(() => { if (compassDrag === was) compassDrag = null; }, 0);
+      }
+    });
+    compassEl.addEventListener('wheel', e => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.14 : 0.88;
+      compassZoom = Math.max(0.25, Math.min(8, compassZoom * factor));
+      later();
+    }, { passive: false });
+
+    // Idea 18: 2.5D Perspective Diorama (Tilt)
+    tiltEl.addEventListener('pointerenter', () => { tiltHover = true; });
+    tiltEl.addEventListener('pointerleave', () => { tiltHover = false; tiltHotBedId = null; later(); });
+    tiltEl.addEventListener('pointerover', e => {
+      const node = e.target.closest && e.target.closest('[data-tilt-bed]');
+      const bid = node ? node.dataset.tiltBed || null : null;
+      if (bid !== tiltHotBedId) { tiltHotBedId = bid; later(); }
+    });
+    tiltEl.addEventListener('click', e => {
+      const ang = e.target.closest && e.target.closest('[data-tilt-angle]');
+      if (ang) { tiltFlat = ang.dataset.tiltAngle === '1'; lastTiltKey = ''; later(); return; }
+      const st = e.target.closest && e.target.closest('[data-tilt-planting]');
+      if (st && st.dataset.tiltPlanting) { App.select({ type: 'planting', id: st.dataset.tiltPlanting }); return; }
+      const col = e.target.closest && e.target.closest('[data-tilt-bed]');
+      if (col && col.dataset.tiltBed) App.select({ type: 'bed', id: col.dataset.tiltBed });
+    });
+
+    // Idea 19: Harry Beck / Vignelli Farm Subway Map (Metro)
+    metroEl.addEventListener('pointerleave', () => { if (metroHotCropId) { metroHotCropId = null; later(); } });
+    metroEl.addEventListener('pointerover', e => {
+      const el = e.target.closest && e.target.closest('[data-met-crop]');
+      const cid = el ? el.dataset.metCrop || null : null;
+      if (cid !== metroHotCropId) { metroHotCropId = cid; later(); }
+    });
+    metroEl.addEventListener('click', e => {
+      const seg = e.target.closest && e.target.closest('[data-met-planting]');
+      if (seg && seg.dataset.metPlanting) { App.select({ type: 'planting', id: seg.dataset.metPlanting }); return; }
+      const row = e.target.closest && e.target.closest('[data-met-bed]');
+      if (row && row.dataset.metBed) App.select({ type: 'bed', id: row.dataset.metBed });
+    });
+
+    // Idea 20: Watercolor Bézier Silk Ribbons (Loom)
+    loomBarEl.addEventListener('pointerenter', () => { loomHover = true; });
+    loomBarEl.addEventListener('pointerleave', () => { loomHover = false; loomHotCrop = null; later(); });
+    loomBarEl.addEventListener('pointerover', e => {
+      const card = e.target.closest && e.target.closest('.co-loom-card');
+      const cr = card ? card.dataset.loomCrop || null : null;
+      if (cr !== loomHotCrop) { loomHotCrop = cr; later(); }
+    });
+    loomBarEl.addEventListener('click', e => {
+      const card = e.target.closest && e.target.closest('.co-loom-card');
+      if (card && card.dataset.loomBed) App.select({ type: 'bed', id: card.dataset.loomBed });
+    });
+
+    // Idea 21: Guided First-Person Headland Field Walk (Walk + ←/→ arrow keys)
+    walkEl.addEventListener('pointerenter', () => { walkHover = true; });
+    walkEl.addEventListener('pointerleave', () => { walkHover = false; });
+    walkEl.addEventListener('click', e => {
+      const step = e.target.closest && e.target.closest('[data-wk-dir]');
+      if (step) { walkIdx += +step.dataset.wkDir; lastWalkKey = ''; later(); return; }
+      const pl = e.target.closest && e.target.closest('[data-wk-planting]');
+      if (pl && pl.dataset.wkPlanting) { App.select({ type: 'planting', id: pl.dataset.wkPlanting }); return; }
+      const bd = e.target.closest && e.target.closest('[data-wk-bed]');
+      if (bd && bd.dataset.wkBed) App.select({ type: 'bed', id: bd.dataset.wkBed });
+    });
+    root.addEventListener('keydown', e => {
+      if (mode !== 'walk' || walkEl.hidden) return;
+      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); walkIdx--; lastWalkKey = ''; later(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); walkIdx++; lastWalkKey = ''; later(); }
     });
 
     // Live interactive Mac-Dock Fisheye accordion (Idea 12)
@@ -2033,11 +2657,11 @@
       if (firstBed) App.select({ type: 'bed', id: firstBed });
     });
 
-    // Cross-Farm Spotlight trigger from Crop library hover (Idea 10)
+    // Cross-Farm Spotlight & Metro Subway Line trigger from Crop library hover
     const lib = $('libList');
     if (lib) {
       lib.addEventListener('pointerover', e => {
-        if (mode !== 'spotlight') return;
+        if (mode !== 'spotlight' && mode !== 'metro') return;
         const row = e.target.closest && e.target.closest('.lib-row[data-crop]');
         const next = row ? { cropId: row.dataset.crop, varietyId: row.dataset.variety || '' } : null;
         const same = (!next && !libSpot) || (next && libSpot && next.cropId === libSpot.cropId && next.varietyId === libSpot.varietyId);
@@ -2064,7 +2688,7 @@
     mo.observe(document.body, { attributes: true, attributeFilter: ['data-layout', 'data-view', 'data-sel'] });
     mo.observe(map, { attributes: true, attributeFilter: ['class'] });
     if ($('mapLabelToggle')) mo.observe($('mapLabelToggle'), { attributes: true, attributeFilter: ['aria-pressed'] });
-    if (root.LRFThumbs && root.LRFThumbs.on) root.LRFThumbs.on(() => { lastMedKey = ''; lastPktKey = ''; later(); });
+    if (root.LRFThumbs && root.LRFThumbs.on) root.LRFThumbs.on(() => { lastMedKey = ''; lastPktKey = ''; lastLoomKey = ''; lastWalkKey = ''; later(); });
     root.addEventListener('resize', later);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measured.clear(); later(); });
     later();

@@ -3139,6 +3139,9 @@ body.co-focus #map:not(.lens-on) ~ #tip, body.co-loupe-on #map:not(.lens-on) ~ #
 .co-sw-btn { border: 1px solid transparent; background: transparent; border-radius: var(--corner-4); padding: 2px var(--space-4); font: 600 var(--type-11) var(--body); color: var(--ink-2); cursor: pointer; white-space: nowrap; height: 22px; }
 .co-sw-btn:hover { background: var(--paper); color: var(--ink); }
 .co-sw-btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.co-sw-tab { border: 1px solid transparent; background: transparent; border-radius: var(--corner-4); padding: 1px var(--space-8); font: 700 var(--type-11) var(--mono); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); cursor: pointer; white-space: nowrap; height: 20px; }
+.co-sw-tab:hover { background: var(--paper); color: var(--ink); }
+.co-sw-tab[aria-selected="true"] { background: var(--flag-soft); color: var(--flag-deep); border-color: color-mix(in srgb, var(--flag) 35%, transparent); }
 .co-sw-sep { width: 1px; height: 14px; background: var(--line); margin: 0 2px; }
 .co-sw-loupe[aria-pressed="true"] { background: var(--flag-deep); color: #ffffff; border-color: var(--flag-deep); }
 
@@ -3307,6 +3310,113 @@ body.co-slice-open #mapBar { opacity: 0; pointer-events: none; }
 .co-pkt-chip { border: 1px solid var(--line-soft); background: var(--raised); border-radius: var(--corner-4); padding: 1px var(--space-4); font: 500 var(--type-11)/1.25 var(--body); color: var(--ink-2); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .co-pkt-chip:hover, .co-pkt-chip.hot { border-color: var(--flag); background: var(--flag-soft); color: var(--flag-deep); }
 
+/* Idea 17 (FRONTIER): True Live 90° Rotated Aerial Map (Compass) */
+body.callouts .map-tools, body.callouts .map-scale, body.callouts .map-foot { position: absolute; z-index: 5; }
+.co-compass { position: absolute; inset: 0; z-index: 2; background: var(--paper); overflow: hidden; cursor: grab; }
+.co-compass.on-photo { background: #658059; }
+.co-compass.dragging { cursor: grabbing; }
+.co-compass[hidden], body[data-layout] .co-compass { display: none !important; }
+.co-compass-svg { display: block; width: 100%; height: 100%; }
+.co-compass-svg text { dominant-baseline: central; paint-order: stroke; stroke-linejoin: round; pointer-events: none; }
+.co-compass-svg .bed-fill { cursor: pointer; }
+.co-compass-hud { position: absolute; right: 12px; bottom: 76px; z-index: 5; display: inline-flex; align-items: center; gap: var(--space-4); background: color-mix(in srgb, var(--raised) 96%, transparent); border: 1px solid var(--line); border-radius: var(--corner-pill); padding: var(--space-4) var(--space-8); box-shadow: var(--shadow-float); }
+.co-compass-rose { display: inline-flex; align-items: center; gap: var(--space-4); font: 700 var(--type-11) var(--mono); color: var(--flag-deep); padding: 0 var(--space-4); }
+.co-compass-btn { border: 1px solid var(--line); background: var(--surface); border-radius: var(--corner-pill); padding: 2px var(--space-8); font: 600 var(--type-11) var(--body); color: var(--ink-2); cursor: pointer; }
+.co-compass-btn:hover { border-color: var(--ink-2); color: var(--ink); }
+.co-compass-btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+
+/* Idea 18 (FRONTIER): 2.5D Perspective Diorama with Upright 3D Botanical Field Stakes (Tilt) */
+.co-tilt { position: absolute; inset: 0; z-index: 4; pointer-events: none; display: grid; place-items: center; background: radial-gradient(circle at 50% 52%, rgba(235, 241, 236, 0.78), rgba(25, 44, 34, 0.22)); }
+.co-tilt[hidden], body[data-layout] .co-tilt, body[data-sel] .co-tilt { display: none !important; }
+.co-tilt-hud { position: absolute; top: 52px; right: 12px; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--space-8); background: color-mix(in srgb, var(--raised) 96%, transparent); border: 1px solid var(--line); border-radius: var(--corner-pill); padding: var(--space-4) var(--space-12); box-shadow: var(--shadow-card); font: 600 var(--type-11) var(--mono); color: var(--ink-2); }
+.co-tilt-hud b { font: 700 var(--type-13) var(--display); color: var(--ink); }
+.co-tilt-scene { width: min(760px, calc(100% - 64px)); height: min(440px, calc(100% - 170px)); perspective: 960px; display: grid; place-items: center; pointer-events: auto; }
+.co-tilt-board { position: relative; width: min(640px, 92%); height: min(350px, 84%); background: #d8dfd9; border: 2px solid rgba(19, 36, 28, 0.35); border-radius: var(--corner-12); box-shadow: 0 14px 0 #8d8578, 0 28px 42px rgba(19, 36, 28, 0.34); transform: rotateX(48deg); transform-style: preserve-3d; padding: var(--space-12) var(--space-12) var(--space-24); display: flex; gap: var(--space-4); }
+.co-tilt-board.flat { transform: rotateX(26deg); }
+.co-tilt-col { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; border: 1px solid rgba(19, 36, 28, 0.3); border-radius: var(--corner-4); background: var(--surface); transform-style: preserve-3d; cursor: pointer; }
+.co-tilt-col.hot { border-color: var(--flag); box-shadow: 0 0 0 2px var(--flag); }
+.co-tilt-seg { width: 100%; border-top: 1px solid rgba(19, 36, 28, 0.14); }
+.co-tilt-seg:first-child { border-top: 0; border-radius: var(--corner-4) var(--corner-4) 0 0; }
+.co-tilt-seg:last-child { border-radius: 0 0 var(--corner-4) var(--corner-4); }
+.co-tilt-num { position: absolute; left: 50%; bottom: -20px; transform: translateX(-50%); font: 700 var(--type-11) var(--mono); color: var(--ink); }
+.co-tilt-col.hot .co-tilt-num { color: var(--flag-deep); }
+.co-stake { position: absolute; left: 50%; transform-origin: 50% 100%; transform: translate(-50%, -100%) rotateX(-48deg); display: flex; flex-direction: column; align-items: center; pointer-events: auto; cursor: pointer; z-index: 2; }
+.co-tilt-board.flat .co-stake { transform: translate(-50%, -100%) rotateX(-26deg); }
+.co-stake:hover { z-index: 20; }
+.co-stake-tag { display: inline-flex; align-items: center; gap: var(--space-4); background: rgba(255, 255, 255, 0.97); border: 1px solid var(--line); border-radius: var(--corner-8); padding: 2px var(--space-8); box-shadow: 0 3px 8px rgba(19, 36, 28, 0.24); white-space: nowrap; transition: border-color var(--speed-press) var(--ease), transform var(--speed-press) var(--ease); }
+.co-stake:hover .co-stake-tag, .co-stake.hot .co-stake-tag { border-color: var(--flag); background: var(--ink); color: #ffffff; transform: translateY(-3px); }
+.co-stake-tag b { font: 700 var(--type-11) var(--body); color: var(--ink); }
+.co-stake-tag span { font: 400 var(--type-11) var(--body); color: var(--muted); }
+.co-stake:hover .co-stake-tag b, .co-stake.hot .co-stake-tag b { color: #ffffff; }
+.co-stake:hover .co-stake-tag span, .co-stake.hot .co-stake-tag span { color: rgba(255, 255, 255, 0.78); }
+.co-stake-pin { width: 2px; height: 12px; background: linear-gradient(to bottom, #6d5f4e, #3f362c); }
+.co-stake.tall .co-stake-pin { height: 28px; }
+.co-stake-dot { width: 6px; height: 4px; border-radius: var(--corner-pill); background: rgba(19, 36, 28, 0.45); margin-top: -2px; }
+
+/* Idea 19 (FRONTIER): Harry Beck / Vignelli Topological Farm Subway Map (Metro) */
+.co-metro { position: absolute; top: 108px; left: 12px; right: 12px; bottom: 74px; z-index: 4; background-color: #f7f9f7; background-image: radial-gradient(rgba(19, 36, 28, 0.14) 1px, transparent 1px); background-size: 16px 16px; border: 1px solid var(--line); border-radius: var(--corner-12); box-shadow: var(--shadow-float); display: flex; flex-direction: column; overflow: hidden; }
+.co-metro[hidden], body[data-layout] .co-metro, body[data-sel] .co-metro { display: none !important; }
+.co-met-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: var(--space-8) var(--space-12); background: var(--raised); border-bottom: 1px solid var(--line-soft); }
+.co-met-head b { font: 700 var(--type-13) var(--display); color: var(--ink); letter-spacing: 0.02em; text-transform: uppercase; }
+.co-met-head small { font: 500 var(--type-11) var(--mono); color: var(--muted); }
+.co-met-stage { position: relative; flex: 1; overflow: auto; padding: var(--space-12); }
+.co-met-lines { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: visible; }
+.co-met-grid { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); align-items: start; gap: var(--space-12); }
+.co-met-st { background: var(--raised); border: 1px solid var(--line); border-radius: var(--corner-8); box-shadow: var(--shadow-card); overflow: hidden; transition: border-color var(--speed-press) var(--ease); }
+.co-met-st.lit { border-color: var(--flag); box-shadow: 0 0 0 1px var(--flag), var(--shadow-card); }
+.co-met-st-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-4) var(--space-8); background: var(--ink); color: #ffffff; font: 700 var(--type-11) var(--mono); text-transform: uppercase; letter-spacing: 0.05em; }
+.co-met-st-body { padding: var(--space-4) var(--space-8) var(--space-8); display: grid; gap: 2px; }
+.co-met-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: var(--space-4); border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+.co-met-row.dim { opacity: 0.28; }
+.co-met-num { font: 600 var(--type-11) var(--mono); color: var(--muted); text-align: right; }
+.co-met-bar { display: flex; height: 18px; border-radius: var(--corner-4); overflow: hidden; border: 1px solid rgba(19, 36, 28, 0.22); background: var(--surface); }
+.co-met-row.lit .co-met-bar, .co-met-row:hover .co-met-bar { border-color: var(--flag); box-shadow: 0 0 0 1px var(--flag); }
+.co-met-seg { display: flex; align-items: center; justify-content: center; padding: 0 var(--space-4); min-width: 0; font: 600 var(--type-11) var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid rgba(19, 36, 28, 0.12); }
+.co-met-seg:first-child { border-left: 0; }
+.co-met-pills { display: flex; flex-wrap: wrap; gap: var(--space-4); padding-top: 2px; }
+.co-met-pill { display: inline-flex; align-items: center; gap: var(--space-4); border: 1px solid var(--line-soft); border-radius: var(--corner-pill); background: var(--surface); padding: 2px var(--space-8); font: 600 var(--type-11) var(--body); color: var(--ink); cursor: pointer; }
+.co-met-pill.dim { opacity: 0.28; }
+.co-met-pill.lit, .co-met-pill:hover { border-color: var(--flag); background: var(--flag-soft); }
+
+/* Idea 20 (FRONTIER): Organic Translucent Watercolor Bézier Silk Ribbons (Loom) */
+.co-loom-bar { position: absolute; z-index: 6; display: flex; align-items: center; gap: var(--space-8); pointer-events: auto; }
+.co-loom-bar[hidden], body[data-layout] .co-loom-bar { display: none !important; }
+.co-loom-card { position: relative; display: inline-flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4); background: rgba(255, 255, 255, 0.96); border: 1px solid var(--line); border-radius: var(--corner-pill); box-shadow: var(--shadow-card); cursor: pointer; transition: border-color var(--speed-press) var(--ease), transform var(--speed-press) var(--ease); }
+.co-loom-card:hover, .co-loom-card.hot { border-color: var(--flag); transform: translateY(-2px); box-shadow: 0 0 0 1px var(--flag), var(--shadow-float); }
+.co-loom-pic { width: 24px; height: 24px; border-radius: var(--corner-pill); overflow: hidden; display: grid; place-items: center; flex: none; border: 1px solid rgba(19, 36, 28, 0.16); }
+.co-loom-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.co-loom-card b { font: 700 var(--type-11) var(--body); color: var(--ink); white-space: nowrap; }
+.co-loom-card small { font: 700 var(--type-11) var(--mono); color: var(--muted); }
+.co-loom-sub { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); background: var(--ink); color: #ffffff; border-radius: var(--corner-8); padding: var(--space-4) var(--space-8); font: 500 var(--type-11) var(--body); white-space: nowrap; box-shadow: var(--shadow-float); pointer-events: none; z-index: 8; }
+.co-loom-card:first-child .co-loom-sub { left: 0; transform: none; }
+.co-loom-card:last-child .co-loom-sub { left: auto; right: 0; transform: none; }
+.co-loom-ribbon { transition: fill-opacity var(--speed-press) var(--ease); }
+
+/* Idea 21 (FRONTIER): Guided First-Person Headland Field Walk HUD (Walk) */
+body.co-walk-open #mapBar { opacity: 0; pointer-events: none; }
+.co-walk { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 5; background: color-mix(in srgb, var(--raised) 98%, transparent); border: 1px solid var(--line); border-radius: var(--corner-12); padding: var(--space-8) var(--space-12); box-shadow: var(--shadow-float); display: grid; grid-template-columns: auto minmax(0, 1.25fr) minmax(260px, 1fr); align-items: center; gap: var(--space-12); }
+.co-walk[hidden], body[data-layout] .co-walk { display: none !important; }
+.co-wk-nav { display: flex; align-items: center; gap: var(--space-8); }
+.co-wk-step { border: 1px solid var(--line); background: var(--surface); border-radius: var(--corner-8); padding: var(--space-4) var(--space-8); font: 600 var(--type-11) var(--body); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.co-wk-step:hover { border-color: var(--ink-2); background: var(--paper); }
+.co-wk-title { display: grid; min-width: 112px; text-align: center; }
+.co-wk-title b { font: 700 var(--type-15)/1.1 var(--display); color: var(--ink); }
+.co-wk-title small { font: 600 var(--type-11) var(--mono); color: var(--muted); }
+.co-wk-now { display: flex; align-items: center; gap: var(--space-8); min-width: 0; overflow-x: auto; }
+.co-wk-seg { display: flex; align-items: center; gap: var(--space-8); border: 1px solid var(--line-soft); border-radius: var(--corner-8); background: var(--surface); padding: var(--space-4) var(--space-8); cursor: pointer; text-align: left; min-width: 0; flex: 1 1 0; }
+.co-wk-seg:hover { border-color: var(--flag); background: var(--flag-soft); }
+.co-wk-thumb { width: 32px; height: 32px; border-radius: var(--corner-8); overflow: hidden; flex: none; display: grid; place-items: center; border: 1px solid rgba(19, 36, 28, 0.14); }
+.co-wk-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.co-wk-info { display: grid; min-width: 0; }
+.co-wk-info b { font: 700 var(--type-13)/1.2 var(--body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-wk-info span { font: 500 var(--type-11)/1.2 var(--body); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-wk-relay { display: grid; gap: var(--space-4); min-width: 0; border-left: 1px solid var(--line-soft); padding-left: var(--space-12); }
+.co-wk-relay-lab { font: 700 var(--type-11) var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.co-wk-relay-row { display: flex; align-items: center; gap: var(--space-4); overflow-x: auto; }
+.co-wk-rchip { display: inline-flex; align-items: center; gap: var(--space-4); border: 1px solid var(--line-soft); border-radius: var(--corner-pill); background: var(--surface); padding: 2px var(--space-8); font: 600 var(--type-11) var(--body); color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+.co-wk-rchip.now { background: var(--ink); color: #ffffff; border-color: var(--ink); }
+.co-wk-rchip small { font: 500 var(--type-11) var(--mono); opacity: 0.78; }
+
 /* True 2.6x Optical Magnifier Loupe (Idea 5) */
 .co-loupe { position: absolute; z-index: 6; width: 204px; height: 204px; border-radius: var(--corner-pill); border: 3px solid #ffffff; box-shadow: 0 0 0 1px rgba(19, 36, 28, 0.45), var(--shadow-float); overflow: hidden; pointer-events: none; background: var(--paper); }
 .co-loupe[hidden], body[data-layout] .co-loupe { display: none !important; }
@@ -3314,7 +3424,7 @@ body.co-slice-open #mapBar { opacity: 0; pointer-events: none; }
 .co-loupe-bednum { font: 700 var(--type-11) var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
 .co-loupe-crop { font: 700 var(--type-11) var(--body); text-anchor: middle; dominant-baseline: central; }
 .co-loupe-cross { fill: none; stroke: var(--flag); stroke-width: 1.5px; opacity: 0.7; }
-@media print { .co-switcher, .co-strip, .co-loupe, .co-list, .co-lensrows, .co-riffle, .co-level, .co-spot-hint, .co-index, .co-medallions, .co-fisheye, .co-slice, .co-packets { display: none !important; } }
+@media print { .co-switcher, .co-strip, .co-loupe, .co-list, .co-lensrows, .co-riffle, .co-level, .co-spot-hint, .co-index, .co-medallions, .co-fisheye, .co-slice, .co-packets, .co-compass, .co-tilt, .co-metro, .co-loom-bar, .co-walk { display: none !important; } }
 
 /* ───────────────────────────── Parts, made once (DESIGN.md) ─────────────────────────────
    One card, one row, two ticks, one switch, three buttons, one filter pill, one menu, one hint and its "?", one sheet and
