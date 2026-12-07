@@ -1,13 +1,14 @@
-/* The map's words (issue #184): interactive preview of 30 cartographic & spatial label concepts + Claude 0.125 call-outs
+/* The map's words (issue #184): interactive preview of 35 spatial & paradigm concepts + Claude 0.125 call-outs
  * and a true 2.6× Optical Magnifier Loupe at whole-farm zoom.
  *
- * Round 6 (NOVA):
- *   axon      — True 3D Isometric Extruded Raised-Bed Sculpture (maturity-height 3D blocks + Euclidean zero-collision dual facades)
- *   halo      — 360° Swiss Survey Compass Bezel Ring orbiting the untouched aerial garden with zero-crossing radial threads
- *   profile   — Architectural Above-Ground & Underground Botanical Soil Cross-Section (see foliage above + carrots/bulbs/roots below!)
- *   quilt     — In-Place Proportional Squarified Crop Quilt (re-tiles each garden inside its own exact footprint — works whole-farm!)
- *   score     — Synchronized Aerial Map + 12-Bed Interactive Full-Season Phenology Musical Score with draggable playhead
+ * Round 7 (SHIFT — Complete Paradigm Rethink):
+ *   ask       — Zero-Label Conversational Spatial Query Engine ("Don't label the farm — ask it!")
+ *   morph     — True Continuous Semantic-Zoom Altitude Morphing (Strategic Farm Cards → Crop Zones → Horizontal Bed Sheet)
+ *   board     — Spatial-List Unity: Live Farm Operating Canvas (By Garden / By Urgency / By Family) + Geographic Minimap
+ *   crew      — Job-Driven Field-Crew Route Briefing (numbered walking-route pins on photo + interactive checklist)
+ *   lens      — Xerox PARC Direct-Manipulation X-Ray Magic Lens (slide a translucent decoding frame over any beds)
  *
+ * Round 6 (NOVA):     axon, halo, profile, quilt, score
  * Round 5 (APEX):     unfold, canopy, signal, chrono, prism
  * Round 4 (FRONTIER): compass, tilt, metro, loom, walk
  * Round 3 (LAB):      fisheye, rails, bands, slice, packets
@@ -22,6 +23,13 @@
   const NS = 'http://www.w3.org/2000/svg', $ = id => document.getElementById(id);
   const RAIL = 4, MOST = 12, LENS = 44, LENS_MOST = 7, FAR = 2.4, LOUPE_FAR = 3.4, LOUPE_R = 102, LOUPE_Z = 2.6;
   const STYLE_KEY = 'lrf.map.labelStyle', LOUPE_KEY = 'lrf.map.loupe';
+  const SHIFT_MODES = [
+    ['ask', 'Ask', 'Zero-label conversational spatial query: ask the farm a question and only matching beds illuminate & answer'],
+    ['morph', 'Morph', 'True semantic-zoom altitude morphing: Strategic Farm Cards → Block Crop Zones → Close-Up Bed Sheet'],
+    ['board', 'Board', 'Flip the 80/20 inversion: full-screen live Farm Operating Canvas (Garden / Urgency / Family) + aerial minimap'],
+    ['crew', 'Crew', 'Job-driven crew route briefing: numbered walking-route pins on the photo + interactive clipboard checklist'],
+    ['lens', 'Lens', 'Xerox PARC Magic Lens: keep the farm pure and slide a translucent X-Ray decoder window over any beds']
+  ];
   const NOVA_MODES = [
     ['axon', 'Axon', 'True 3D isometric extruded raised-bed sculpture with Euclidean zero-collision dual horizontal facades'],
     ['halo', 'Halo', '360° Swiss survey compass bezel orbiting the untouched aerial garden with radial non-crossing labels'],
@@ -66,6 +74,7 @@
     ['claude', 'Claude', 'Original 0.125 leader-line call-outs for comparison']
   ];
   const WAVES = [
+    ['shift', 'Shift', SHIFT_MODES],
     ['nova', 'Nova', NOVA_MODES],
     ['apex', 'Apex', APEX_MODES],
     ['frontier', 'Front', FRONTIER_MODES],
@@ -73,9 +82,9 @@
     ['r2', 'R2', R2_MODES],
     ['r1', 'R1', R1_MODES]
   ];
-  const ALL_MODES = [...NOVA_MODES, ...APEX_MODES, ...FRONTIER_MODES, ...LAB_MODES, ...R2_MODES, ...R1_MODES];
+  const ALL_MODES = [...SHIFT_MODES, ...NOVA_MODES, ...APEX_MODES, ...FRONTIER_MODES, ...LAB_MODES, ...R2_MODES, ...R1_MODES];
   const waveOf = k => (WAVES.find(([, , list0]) => list0.some(([m]) => m === k)) || WAVES[0])[0];
-  let mode = 'axon', activeWave = 'nova', loupeOn = true;
+  let mode = 'ask', activeWave = 'shift', loupeOn = true;
   try {
     const savedMode = root.localStorage.getItem(STYLE_KEY);
     if (ALL_MODES.some(([k]) => k === savedMode)) { mode = savedMode; activeWave = waveOf(mode); }
@@ -83,7 +92,7 @@
     if (savedLoupe === '0' || savedLoupe === '1') loupeOn = savedLoupe === '1';
   } catch (_) { /* a browser that keeps nothing uses defaults */ }
 
-  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, fisheyeEl, sliceEl, packetsEl, compassEl, tiltEl, metroEl, loomBarEl, walkEl, unfoldEl, canopyKeyEl, canopyLensEl, sigBarEl, chronoTopEl, chronoHandleEl, chronoHudEl, prismEl, axonEl, profileEl, quiltEl, scoreEl, words, wordsSm, App;
+  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, fisheyeEl, sliceEl, packetsEl, compassEl, tiltEl, metroEl, loomBarEl, walkEl, unfoldEl, canopyKeyEl, canopyLensEl, sigBarEl, chronoTopEl, chronoHandleEl, chronoHudEl, prismEl, axonEl, profileEl, quiltEl, scoreEl, askEl, morphHudEl, morphCardsEl, boardEl, crewEl, magicEl, words, wordsSm, App;
   let pointer = null, raf = 0, ROW = 24, pressed = false;
   let stripHover = false, stripGardenId = null, stripHotBedId = null, stripHotCrop = null, lastStripKey = '';
   let levelHover = false, levelGardenId = null, levelHotBedId = null, levelDismissedId = null, lastLvlKey = '';
@@ -106,6 +115,11 @@
   let profileHover = false, profileGardenId = null, profileHotBedId = null, profileNorth = false, lastProfileKey = '';
   let quiltHotCrop = null, quiltHotGardenId = null, lastQuiltKey = '';
   let scoreHover = false, scoreGardenId = null, scoreHotBedId = null, scoreFrac = null, scoreDrag = null, lastScoreKey = '';
+  let askQuery = 'harvest', askBuilt = false, lastAskKey = '';
+  let morphLock = 'auto', lastMorphKey = '', lastMorphSvg = '';
+  let boardGroup = 'garden', boardHotBedId = null, boardHotGardenId = null, lastBoardKey = '';
+  let crewJob = 'harvest', crewHotId = null, crewDone = new Set(), lastCrewKey = '';
+  let magicX = null, magicY = null, magicTab = 'names', magicDrag = null, lastMagicKey = '';
   let libSpot = null, lastMedKey = '';
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -156,7 +170,7 @@
   // Safe UI obstacle rects inside #map so titles, medallions, flags, rails, and cards never collide with UI chrome
   function uiObstacles(M) {
     const out = [];
-    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-slice', '.co-walk', '.co-index', '.co-level', '.co-packets', '.co-loom-bar', '.co-compass-hud', '.co-unfold', '.co-canopy-key', '.co-sig-bar', '.co-chrono-top', '.co-chrono-hud', '.co-prism', '.co-axon', '.co-profile', '.co-score']) {
+    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-slice', '.co-walk', '.co-index', '.co-level', '.co-packets', '.co-loom-bar', '.co-compass-hud', '.co-unfold', '.co-canopy-key', '.co-sig-bar', '.co-chrono-top', '.co-chrono-hud', '.co-prism', '.co-axon', '.co-profile', '.co-score', '.co-ask', '.co-morph-hud', '.co-board', '.co-crew', '.co-magic']) {
       const el = document.querySelector(sel);
       if (!el || el.hidden || (!el.offsetWidth && !el.offsetHeight)) continue;
       const r = el.getBoundingClientRect();
@@ -2142,6 +2156,532 @@
     return '';
   }
 
+  // ── IDEA 32 (SHIFT): Zero-Label Conversational Spatial Query Engine ("Don't label the farm — ask it!") ──
+  const ASK_PRESETS = [
+    ['harvest', 'Ready to harvest'],
+    ['open', 'Open ground'],
+    ['soon', 'Coming up ≤21d'],
+    ['split', 'Split beds'],
+    ['lettuce', 'Lettuce'],
+    ['brassicas', 'Brassicas'],
+    ['flowers', 'Cut flowers']
+  ];
+
+  function queryMatches(qRaw, gardens, beds) {
+    const q = String(qRaw || '').trim().toLowerCase();
+    if (!q) return [];
+    const out = [];
+    const isPickQ = /\b(pick|harvest|ready|ripe)\b/.test(q);
+    const isOpenQ = /\b(open|empty|free|blank|available)\b/.test(q);
+    const isSoonQ = /\b(soon|next|coming|upcoming|14|21|week)\b/.test(q);
+    const isSplitQ = /\b(split|half|halves|shared)\b/.test(q);
+    const isTurnQ = /\b(turn|turnover|rest|resting)\b/.test(q);
+    const bedNumMatch = /^bed\s*#?\s*(\d+[a-z]?)$/i.exec(q);
+
+    for (const b of beds) {
+      if (b.cells) continue;
+      const G = gardens.get(b.garden);
+      const gName = G ? G.name : '';
+      if (isTurnQ) {
+        if (b.resting) out.push({ b, f: null, gName, title: `Bed ${b.n} · Turnover`, sub: gName, stage: 'Rest', pick: false, fill: '#9aa39d', box: b.box });
+        continue;
+      }
+      if (isOpenQ) {
+        const segs = bedSegments(b);
+        if (!b.fills.length && !b.resting) {
+          out.push({ b, f: null, gName, title: `Bed ${b.n} · Open`, sub: `${gName} · full bed`, stage: 'Open', pick: false, fill: '#5a7267', box: b.box });
+        } else if (segs.some(s => s.empty && s.frac >= 0.35)) {
+          const isFirst = segs[0].empty;
+          out.push({ b, f: null, gName, title: `Bed ${b.n} ${b.up ? (isFirst ? 'N' : 'S') : (isFirst ? 'W' : 'E')} · Open`, sub: `${gName} · half bed`, stage: 'Open', pick: false, fill: '#5a7267', box: b.box });
+        }
+        continue;
+      }
+      if (isSplitQ) {
+        if (b.fills.length >= 2 || (b.fills.length === 1 && bedSegments(b).some(s => s.empty && s.frac >= 0.35))) {
+          const names = b.fills.map(f => `${f.crop}${f.variety ? ' · ' + f.variety : ''}`).join(' + ');
+          out.push({ b, f: b.fills[0] || null, gName, title: `Bed ${b.n} · ${b.fills[0] ? b.fills[0].crop : 'Split'}`, sub: `${gName} · ${names}`, stage: `${b.fills.length} crops`, pick: b.fills.some(f => f.stagePick), fill: b.fills[0] ? b.fills[0].fill : '#6d8a74', box: b.box });
+        }
+        continue;
+      }
+      if (bedNumMatch) {
+        if (String(b.n).toLowerCase() === bedNumMatch[1].toLowerCase()) {
+          const first = b.fills[0] || null;
+          out.push({ b, f: first, gName, title: `Bed ${b.n}${first ? ' · ' + first.crop : ' · Empty'}`, sub: `${gName}${first && first.variety ? ' · ' + first.variety : ''}`, stage: first ? (first.stage || 'Growing') : 'Open', pick: !!(first && first.stagePick), fill: first ? first.fill : '#6d8a74', box: b.box });
+        }
+        continue;
+      }
+      for (const f of b.fills) {
+        let ok = false;
+        if (isPickQ) ok = !!f.stagePick;
+        else if (isSoonQ) ok = !f.stagePick && f.toFirst > 0 && f.toFirst <= 21;
+        else {
+          const hay = `${f.crop} ${f.variety} ${f.groupName} ${gName} bed ${b.n}`.toLowerCase();
+          ok = hay.includes(q);
+        }
+        if (ok) {
+          out.push({ b, f, gName, title: `${f.crop}${f.variety ? ' · ' + f.variety : ''}`, sub: `${gName} · Bed ${b.n}`, stage: f.stage || 'Growing', pick: !!f.stagePick, fill: f.fill || '#6d8a74', box: f.box });
+        }
+      }
+    }
+    return out;
+  }
+
+  function renderAsk(gardens, beds, obstacles, W, Hh) {
+    if (!askBuilt) {
+      askBuilt = true;
+      const pillsHtml = ASK_PRESETS.map(([k, lbl]) => `<button type="button" class="co-ask-chip" data-ask-preset="${esc(k)}">${esc(lbl)}</button>`).join('');
+      askEl.innerHTML = `<div class="co-ask-box"><span class="co-ask-ico" aria-hidden="true">⌕</span><input type="text" data-ask-input="1" placeholder="Ask the farm… (harvest, open, lettuce, bed 5)" value="${esc(askQuery)}" aria-label="Ask the farm"><button type="button" class="co-ask-clear" data-ask-clear="1" title="Clear query (zero labels)">×</button></div><div class="co-ask-pills">${pillsHtml}</div><div class="co-ask-ans" data-ask-ans="1" hidden></div>`;
+    }
+    askEl.hidden = false;
+
+    const inp = askEl.querySelector('[data-ask-input]');
+    if (inp && document.activeElement !== inp && inp.value !== askQuery) inp.value = askQuery;
+    const clr = askEl.querySelector('[data-ask-clear]');
+    if (clr) clr.hidden = !askQuery.trim();
+    for (const chip of askEl.querySelectorAll('.co-ask-chip')) {
+      chip.setAttribute('aria-pressed', String(askQuery.trim().toLowerCase() === chip.dataset.askPreset));
+    }
+
+    const q = askQuery.trim();
+    const ansEl = askEl.querySelector('[data-ask-ans]');
+    if (!q) {
+      if (ansEl) ansEl.hidden = true;
+      lastAskKey = '';
+      return '';
+    }
+
+    const hits = queryMatches(q, gardens, beds);
+    const visHits = hits.filter(h => h.box.cx >= 4 && h.box.cx <= W - 4 && h.box.cy >= 52 && h.box.cy <= Hh - 72);
+    const uniqueGardens = new Set(hits.map(h => h.b.garden)).size;
+    const ansKey = `${q}|${hits.length}|${hits.slice(0, 12).map(h => h.b.id + (h.f ? h.f.plantingId : '')).join(',')}`;
+
+    if (ansEl) {
+      if (ansKey !== lastAskKey) {
+        lastAskKey = ansKey;
+        const rowsHtml = hits.slice(0, 18).map(h => {
+          const url = h.f ? thumbUrl(h.f.cropId, h.f.varietyId) : '';
+          const init = (h.f ? h.f.crop : h.title).trim().slice(0, 1).toUpperCase();
+          const dark = lum(h.fill) > 0.21;
+          const pic = url
+            ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(h.fill)}" data-dark="${dark ? '1' : '0'}">`
+            : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(h.fill)}">${esc(init)}</span>`;
+          return `<button type="button" class="co-ask-row" data-ask-bed="${esc(h.b.id)}" data-ask-planting="${esc(h.f ? h.f.plantingId : '')}" data-ask-garden="${esc(h.b.garden)}"><span class="co-ask-pic">${pic}</span><span class="co-ask-meta"><b>${esc(h.title)}</b><span>${esc(h.sub)}</span></span><span class="co-ask-st${h.pick ? ' pick' : ''}">${esc(h.stage)}</span></button>`;
+        }).join('') || '<div class="co-mg-empty">No beds match that query on the current date.</div>';
+        ansEl.innerHTML = `<div class="co-ask-ans-head"><b>"${esc(q)}"</b><small>${hits.length} ${hits.length === 1 ? 'match' : 'matches'} · ${uniqueGardens} ${uniqueGardens === 1 ? 'garden' : 'gardens'}</small></div><div class="co-ask-ans-list">${rowsHtml}</div>`;
+      }
+      ansEl.hidden = false;
+    }
+
+    // Dim everything that does NOT answer the question; ignite ONLY matching beds + non-colliding inline badges!
+    if (!visHits.length) return '';
+    const cutouts = visHits.map(h => `<rect x="${(h.box.l - 2).toFixed(1)}" y="${(h.box.t - 2).toFixed(1)}" width="${(h.box.w + 4).toFixed(1)}" height="${(h.box.h + 4).toFixed(1)}" rx="3" fill="#000000"/>`).join('');
+    let svg = `<defs><mask id="coAskMask"><rect x="0" y="0" width="${W}" height="${Hh}" fill="#ffffff"/>${cutouts}</mask></defs><rect x="0" y="0" width="${W}" height="${Hh}" fill="rgba(18, 30, 24, 0.56)" mask="url(#coAskMask)"/>`;
+
+    const allObs = [...obstacles];
+    const askRect = askEl.getBoundingClientRect(), M = map.getBoundingClientRect();
+    if (askRect.width > 0) allObs.push({ l: askRect.left - M.left, t: askRect.top - M.top, r: askRect.right - M.left, b: askRect.bottom - M.top });
+    const placed = [];
+    let leaders = '', pills = '';
+    const pillH = 20;
+
+    for (const h of visHits.slice(0, 18)) {
+      svg += `<rect class="co-hot-ring" x="${(h.box.l - 1.5).toFixed(1)}" y="${(h.box.t - 1.5).toFixed(1)}" width="${(h.box.w + 3).toFixed(1)}" height="${(h.box.h + 3).toFixed(1)}" rx="3"/>`;
+      const tag = `B${h.b.n}`;
+      const txt = h.f ? `${h.f.crop}${h.stage ? ' · ' + h.stage : ''}` : h.stage;
+      const tagW = Math.max(24, width(tag, 'co-flag-text') + 8);
+      const pw = Math.ceil(tagW + width(txt, 'co-pill-text') + 14);
+      const tries = [[0, 0], [0, -24], [0, 24], [-pw * 0.5, 0], [pw * 0.5, 0], [0, -48], [0, 48], [-pw * 0.5, -24], [-pw * 0.5, 24], [-pw * 0.65, -44], [-pw * 0.65, 44]];
+      let chosen = null;
+      for (const [dx, dy] of tries) {
+        const px = Math.max(8, Math.min(W - pw - 8, h.box.cx - pw / 2 + dx));
+        const py = Math.max(54, Math.min(Hh - pillH - 72, h.box.cy - pillH / 2 + dy));
+        const box = { l: px, t: py, r: px + pw, b: py + pillH };
+        if (allObs.some(o => hit(box, o, 4)) || placed.some(p => hit(box, p, 4))) continue;
+        chosen = box;
+        break;
+      }
+      if (!chosen) continue;
+      placed.push(chosen);
+      const cx = chosen.l + pw / 2, cy = chosen.t + pillH / 2;
+      const col = h.pick ? '#c84010' : '#13241c';
+      if (Math.hypot(cx - h.box.cx, cy - h.box.cy) > 14) {
+        leaders += `<line x1="${h.box.cx.toFixed(1)}" y1="${h.box.cy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="#ffffff" stroke-width="1.3" stroke-opacity="0.85"/><circle cx="${h.box.cx.toFixed(1)}" cy="${h.box.cy.toFixed(1)}" r="3" fill="${col}" stroke="#ffffff" stroke-width="1"/>`;
+      }
+      pills += `<g class="co-sig-pill ${h.pick ? 'pick' : ''}" data-sig-bed="${esc(h.b.id)}" data-sig-planting="${esc(h.f ? h.f.plantingId : '')}"><rect class="co-sig-pill-bg" x="${chosen.l.toFixed(1)}" y="${chosen.t.toFixed(1)}" width="${pw}" height="${pillH}" rx="10"/><rect x="${(chosen.l + 2).toFixed(1)}" y="${(chosen.t + 2).toFixed(1)}" width="${tagW}" height="${pillH - 4}" rx="8" fill="${col}"/><text class="co-sig-tag" x="${(chosen.l + 2 + tagW / 2).toFixed(1)}" y="${cy.toFixed(1)}">${esc(tag)}</text><text class="co-sig-txt" x="${(chosen.l + tagW + 7).toFixed(1)}" y="${cy.toFixed(1)}">${esc(txt)}</text></g>`;
+    }
+    return svg + leaders + pills;
+  }
+
+  // ── IDEA 33 (SHIFT): True Continuous Semantic-Zoom Altitude Morphing (Morph) ──
+  function renderMorph(gardens, over, hot, obstacles, W, Hh, ox, oy) {
+    const pxFt = ftPx();
+    const autoTier = pxFt < 2.2 ? 'farm' : pxFt < 4.8 ? 'block' : 'beds';
+    const tier = morphLock === 'auto' ? autoTier : morphLock;
+
+    const hudKey = `${morphLock}|${tier}`;
+    if (hudKey !== lastMorphKey.split('#')[0]) {
+      const btns = [
+        ['auto', 'Auto'],
+        ['farm', '1 · Farm'],
+        ['block', '2 · Block'],
+        ['beds', '3 · Beds']
+      ].map(([k, lbl]) => `<button type="button" class="co-mo-btn" data-mo-tier="${k}" aria-pressed="${morphLock === k}">${esc(lbl)}</button>`).join('');
+      const altName = tier === 'farm' ? 'Strategic Garden Cards' : tier === 'block' ? 'Dissolved Crop Zones' : 'Close-Up Bed Sheet';
+      morphHudEl.innerHTML = `${btns}<span class="co-mo-alt">${esc(altName)}</span>`;
+    }
+    morphHudEl.hidden = false;
+
+    // Tier 3 (Beds): smoothly morphs the focused garden into the wide horizontal readable field sheet!
+    if (tier === 'beds') {
+      morphCardsEl.hidden = true;
+      lastMorphSvg = '';
+      const ufG = pickFocusedGarden(gardens, over, unfoldHover, unfoldGardenId, W, Hh, true);
+      if (ufG) return renderUnfold(ufG, hot, W, Hh, ox, oy);
+      unfoldEl.hidden = true;
+      return '';
+    }
+    unfoldEl.hidden = true;
+
+    // Tier 2 (Block): dissolves contiguous same-crop beds into crisp geographic crop zones!
+    if (tier === 'block') {
+      morphCardsEl.hidden = true;
+      lastMorphSvg = '';
+      let s = '';
+      for (const G of gardens.values()) {
+        if (G.box.r < 0 || G.box.l > W || G.box.b < 0 || G.box.t > Hh) continue;
+        s += drawBands(G, hot, obstacles, W, Hh, true);
+      }
+      return s;
+    }
+
+    // Tier 1 (Farm): replaces bed clutter with zero-collision Strategic Garden Cards over every visible garden!
+    const vis = [...gardens.values()].filter(G => G.box.r >= 0 && G.box.l <= W && G.box.b >= 0 && G.box.t <= Hh && G.beds.length)
+      .sort((a, b) => a.box.t - b.box.t || a.box.l - b.box.l);
+    const cardsKey = `${hudKey}#${vis.map(G => `${G.g.id}:${Math.round(G.box.cx)},${Math.round(G.box.cy)}:${G.beds.length}`).join('|')}`;
+    if (cardsKey !== lastMorphKey) {
+      lastMorphKey = cardsKey;
+      const allObs = [...obstacles];
+      const hudRect = morphHudEl.getBoundingClientRect(), M = map.getBoundingClientRect();
+      if (hudRect.width > 0) allObs.push({ l: hudRect.left - M.left, t: hudRect.top - M.top, r: hudRect.right - M.left, b: hudRect.bottom - M.top });
+      const placed = [];
+      let html = '', tethers = '';
+      const tries = [
+        [0, 0], [0, -34], [0, 34], [48, 0], [-48, 0],
+        [0, -64], [0, 64], [96, 0], [-96, 0],
+        [72, -46], [-72, -46], [72, 46], [-72, 46],
+        [140, -32], [-140, -32], [140, 32], [-140, 32],
+        [0, -98], [0, 98], [160, -70], [-160, -70], [160, 70], [-160, 70]
+      ];
+      for (const G of vis) {
+        const total = G.beds.length;
+        const planted = G.beds.filter(b => b.fills.length > 0).length;
+        const pct = Math.round((planted / Math.max(1, total)) * 100);
+        const byCrop = new Map();
+        let readyN = 0;
+        for (const b of G.beds) {
+          for (const f of b.fills) {
+            if (f.stagePick) readyN++;
+            if (!byCrop.has(f.crop)) byCrop.set(f.crop, { crop: f.crop, fill: f.fill || '#6d8a74', n: 0 });
+            byCrop.get(f.crop).n++;
+          }
+        }
+        const top = [...byCrop.values()].sort((a, b) => b.n - a.n);
+        const totFills = Math.max(1, top.reduce((a, c) => a + c.n, 0));
+        const barSegs = top.slice(0, 6).map(c => `<i style="flex:${c.n};background:${esc(c.fill)}"></i>`).join('') || '<i style="flex:1;background:var(--line)"></i>';
+        const topNames = top.slice(0, 2).map(c => c.crop).join(', ') || 'Open ground';
+        const cw = Math.max(138, Math.min(168, Math.round(G.box.w + 26))), ch = 56;
+        let best = null;
+        for (const [dx, dy] of tries) {
+          const lx = Math.max(8, Math.min(W - cw - 8, G.box.cx - cw / 2 + dx));
+          const ly = Math.max(54, Math.min(Hh - ch - 76, G.box.cy - ch / 2 + dy));
+          const cand = { l: lx, t: ly, r: lx + cw, b: ly + ch };
+          if (allObs.some(o => hit(cand, o, 4)) || placed.some(p => hit(cand, p, 5))) continue;
+          best = cand;
+          break;
+        }
+        if (!best) {
+          const lx = Math.max(8, Math.min(W - cw - 8, G.box.cx - cw / 2));
+          const ly = Math.max(54, Math.min(Hh - ch - 76, G.box.cy - ch / 2));
+          best = { l: lx, t: ly, r: lx + cw, b: ly + ch };
+        }
+        placed.push(best);
+        const ccx = best.l + cw / 2, ccy = best.t + ch / 2;
+        if (Math.hypot(ccx - G.box.cx, ccy - G.box.cy) > 18) {
+          tethers += `<line x1="${G.box.cx.toFixed(1)}" y1="${G.box.cy.toFixed(1)}" x2="${ccx.toFixed(1)}" y2="${ccy.toFixed(1)}" stroke="#ffffff" stroke-width="2.6" stroke-opacity="0.82"/><line x1="${G.box.cx.toFixed(1)}" y1="${G.box.cy.toFixed(1)}" x2="${ccx.toFixed(1)}" y2="${ccy.toFixed(1)}" stroke="#13241c" stroke-width="1.2" stroke-opacity="0.8"/><circle cx="${G.box.cx.toFixed(1)}" cy="${G.box.cy.toFixed(1)}" r="3.5" fill="#c84010" stroke="#ffffff" stroke-width="1.2"/>`;
+        }
+        html += `<button type="button" class="co-mo-card" style="left:${(ox + best.l).toFixed(1)}px;top:${(oy + best.t).toFixed(1)}px;width:${cw}px" data-mo-garden="${esc(G.g.id)}"><div class="co-mo-ch"><b>${esc(G.name)}</b><small>${pct}% · ${total}b</small></div><div class="co-mo-bar">${barSegs}</div><div class="co-mo-meta"><span>${esc(topNames)}${totFills > 0 && top.length > 2 ? ` +${top.length - 2}` : ''}</span>${readyN ? `<span class="co-mo-pick">${readyN} ready</span>` : ''}</div></button>`;
+      }
+      morphCardsEl.innerHTML = html;
+      lastMorphSvg = tethers;
+    }
+    morphCardsEl.hidden = false;
+    return lastMorphSvg;
+  }
+
+  // ── IDEA 34 (SHIFT): Spatial-List Unity — Full-Screen Live Farm Operating Canvas + Aerial Minimap (Board) ──
+  function renderBoard(gardens, beds) {
+    const plan = App.state.plan;
+    const allBeds = beds.filter(b => !b.cells);
+    const key = `${boardGroup}|${allBeds.length}|${allBeds.slice(0, 14).map(b => b.id + (b.fills[0] ? b.fills[0].plantingId : 'E')).join(',')}`;
+
+    if (key !== lastBoardKey) {
+      lastBoardKey = key;
+      const groups = [];
+      if (boardGroup === 'garden') {
+        const gs = [...gardens.values()].filter(G => G.beds.some(b => !b.cells)).sort((a, b) => a.box.t - b.box.t || a.box.l - b.box.l);
+        for (const G of gs) {
+          const ordered = [...G.beds].filter(b => !b.cells).sort((a, b) => (Number(a.n) || 0) - (Number(b.n) || 0) || a.n.localeCompare(b.n));
+          groups.push({ id: String(G.g.id), title: G.name, items: ordered.map(b => ({ b, G, f: b.fills[0] || null })) });
+        }
+      } else if (boardGroup === 'urgency') {
+        const buckets = [
+          { id: 'pick', title: 'Harvest Now', items: [] },
+          { id: 'soon', title: 'Coming Up ≤21d', items: [] },
+          { id: 'grow', title: 'Growing', items: [] },
+          { id: 'open', title: 'Open Ground', items: [] }
+        ];
+        for (const b of allBeds) {
+          const G = gardens.get(b.garden);
+          if (!b.fills.length) { buckets[3].items.push({ b, G, f: null }); continue; }
+          const pickF = b.fills.find(f => f.stagePick);
+          const soonF = b.fills.find(f => !f.stagePick && f.toFirst > 0 && f.toFirst <= 21);
+          if (pickF) buckets[0].items.push({ b, G, f: pickF });
+          else if (soonF) buckets[1].items.push({ b, G, f: soonF });
+          else buckets[2].items.push({ b, G, f: b.fills[0] });
+        }
+        groups.push(...buckets);
+      } else {
+        const byFam = new Map();
+        for (const b of allBeds) {
+          const G = gardens.get(b.garden);
+          if (!b.fills.length) continue;
+          const f = b.fills[0];
+          const gid = f.groupId || 'other';
+          if (!byFam.has(gid)) byFam.set(gid, { id: gid, title: f.groupName || 'Other crops', items: [] });
+          byFam.get(gid).items.push({ b, G, f });
+        }
+        groups.push(...[...byFam.values()].sort((a, b) => b.items.length - a.items.length));
+      }
+
+      const rowHtml = ({ b, G, f }) => {
+        const gShort = G ? G.name.split(/\s+/)[0] : '';
+        const numTxt = boardGroup === 'garden' ? b.n : `${gShort.slice(0, 2)}${b.n}`;
+        if (!f) {
+          return `<button type="button" class="co-bd-row" data-bd-bed="${esc(b.id)}" data-bd-garden="${esc(b.garden)}"><span class="co-bd-num">${esc(numTxt)}</span><span class="co-bd-dot" style="background:var(--line-soft)"></span><span class="co-bd-info"><b>${b.resting ? 'Turnover' : 'Open bed'}</b><span>${esc(G ? G.name : '')}</span></span><span class="co-bd-tag">${b.resting ? 'Rest' : 'Open'}</span></button>`;
+        }
+        const url = thumbUrl(f.cropId, f.varietyId);
+        const init = (f.crop || '?').trim().slice(0, 1).toUpperCase();
+        const dark = lum(f.fill) > 0.21;
+        const dot = url
+          ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(f.fill || '#5b7f64')}" data-dark="${dark ? '1' : '0'}">`
+          : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(f.fill || '#5b7f64')}">${esc(init)}</span>`;
+        const splitExtra = b.fills.length > 1 ? ` +${b.fills.length - 1}` : '';
+        const sub = boardGroup === 'garden' ? (f.variety || 'Standard') : `${G ? G.name : ''} · Bed ${b.n}${f.variety ? ' · ' + f.variety : ''}`;
+        return `<button type="button" class="co-bd-row" data-bd-bed="${esc(b.id)}" data-bd-garden="${esc(b.garden)}" data-bd-planting="${esc(f.plantingId)}"><span class="co-bd-num">${esc(numTxt)}</span><span class="co-bd-dot">${dot}</span><span class="co-bd-info"><b>${esc(f.crop + splitExtra)}</b><span>${esc(sub)}</span></span><span class="co-bd-tag${f.stagePick ? ' pick' : ''}">${esc(f.stage || 'Grow')}</span></button>`;
+      };
+
+      const colsHtml = groups.map(grp => `<section class="co-bd-col" data-bd-col="${esc(grp.id)}"><div class="co-bd-col-h"><b>${esc(grp.title)}</b><small>${grp.items.length}</small></div><div class="co-bd-list">${grp.items.map(rowHtml).join('')}</div></section>`).join('');
+
+      // Live SVG Geographic Minimap of the entire farm's true spatial layout!
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const b of allBeds) {
+        if (b.box.l < minX) minX = b.box.l;
+        if (b.box.t < minY) minY = b.box.t;
+        if (b.box.r > maxX) maxX = b.box.r;
+        if (b.box.b > maxY) maxY = b.box.b;
+      }
+      if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 100; maxY = 100; }
+      const pad = Math.max(12, Math.min(maxX - minX, maxY - minY) * 0.06);
+      const vb = `${(minX - pad).toFixed(1)} ${(minY - pad).toFixed(1)} ${(maxX - minX + pad * 2).toFixed(1)} ${(maxY - minY + pad * 2).toFixed(1)}`;
+      let miniSvg = '';
+      for (const G of gardens.values()) {
+        if (!G.beds.some(b => !b.cells)) continue;
+        miniSvg += `<rect x="${G.box.l.toFixed(1)}" y="${G.box.t.toFixed(1)}" width="${G.box.w.toFixed(1)}" height="${G.box.h.toFixed(1)}" rx="3" fill="rgba(255,255,255,0.22)" stroke="rgba(255,255,255,0.65)" stroke-width="2" data-bd-minigarden="${esc(G.g.id)}"><title>${esc(G.name)}</title></rect>`;
+      }
+      for (const b of allBeds) {
+        const col = b.fills[0] ? (b.fills[0].fill || '#8cb27c') : '#eef1ec';
+        miniSvg += `<rect x="${b.box.l.toFixed(1)}" y="${b.box.t.toFixed(1)}" width="${Math.max(2, b.box.w).toFixed(1)}" height="${Math.max(2, b.box.h).toFixed(1)}" fill="${esc(col)}" data-bd-minibed="${esc(b.id)}" data-bd-minig="${esc(b.garden)}"/>`;
+      }
+
+      const pickN = allBeds.filter(b => b.fills.some(f => f.stagePick)).length;
+      const openN = allBeds.filter(b => !b.fills.length).length;
+      const segs = [
+        ['garden', 'By Garden'],
+        ['urgency', 'By Harvest Urgency'],
+        ['family', 'By Crop Family']
+      ].map(([k, lbl]) => `<button type="button" data-bd-group="${k}" aria-pressed="${boardGroup === k}">${esc(lbl)}</button>`).join('');
+
+      boardEl.innerHTML = `<div class="co-bd-head"><b>${esc((plan && plan.name) || 'Farm')} · Operating Canvas</b><div class="co-bd-seg">${segs}</div></div><div class="co-bd-main"><div class="co-bd-cols">${colsHtml}</div><aside class="co-bd-side"><b>Geographic Minimap</b><svg class="co-bd-mini" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${miniSvg}</svg><div class="co-bd-stat"><span>Total beds: ${allBeds.length}</span><span>Harvest now: ${pickN}</span><span>Open ground: ${openN}</span></div></aside></div>`;
+    }
+
+    for (const r of boardEl.querySelectorAll('[data-bd-minibed]')) {
+      const isHot = !!boardHotBedId && r.dataset.bdMinibed === boardHotBedId;
+      r.setAttribute('stroke', isHot ? '#e4521b' : 'none');
+      r.setAttribute('stroke-width', isHot ? '6' : '0');
+    }
+    for (const g of boardEl.querySelectorAll('[data-bd-minigarden]')) {
+      const isHot = !!boardHotGardenId && g.dataset.bdMinigarden === boardHotGardenId;
+      g.setAttribute('stroke', isHot ? '#f7d154' : 'rgba(255,255,255,0.65)');
+      g.setAttribute('stroke-width', isHot ? '5' : '2');
+    }
+    boardEl.hidden = false;
+    return '';
+  }
+
+  // ── IDEA 35 (SHIFT): Job-Driven Printable / iPad Field-Crew Route Briefing (Crew) ──
+  function renderCrew(gardens, beds, W, Hh) {
+    const clearRight = Math.max(240, W - Math.min(336, Math.round(W * 0.34)));
+    const clearBeds = beds.filter(b => !b.cells && b.box.cx >= 10 && b.box.cx <= clearRight && b.box.cy >= 56 && b.box.cy <= Hh - 78);
+    const visBeds = clearBeds.length ? clearBeds : beds.filter(b => !b.cells && b.box.r >= 0 && b.box.l <= W && b.box.b >= 0 && b.box.t <= Hh);
+    const pool = visBeds.length ? visBeds : beds.filter(b => !b.cells);
+    const stops = [];
+
+    for (const b of pool) {
+      const G = gardens.get(b.garden);
+      const gName = G ? G.name : '';
+      if (crewJob === 'harvest') {
+        for (const f of b.fills) {
+          if (f.stagePick) stops.push({ id: `${b.id}:${f.plantingId}`, b, f, gName, crop: f.crop, sub: `${f.variety || 'Standard'} · ${f.stage || 'Pick'}`, fill: f.fill || '#6d8a74', x: f.box.cx, y: f.box.cy });
+        }
+      } else if (crewJob === 'open') {
+        if (!b.fills.length && !b.resting) {
+          stops.push({ id: `${b.id}:open`, b, f: null, gName, crop: 'Open bed', sub: 'Ready to plant', fill: '#5a7267', x: b.box.cx, y: b.box.cy });
+        } else {
+          const segs = bedSegments(b);
+          if (segs.some(s => s.empty && s.frac >= 0.35)) {
+            const isFirst = segs[0].empty;
+            stops.push({ id: `${b.id}:half`, b, f: null, gName, crop: `Open ${b.up ? (isFirst ? 'North' : 'South') : (isFirst ? 'West' : 'East')} half`, sub: 'Half-bed slot ready', fill: '#5a7267', x: b.box.cx, y: b.up ? (isFirst ? b.box.t + b.box.h * 0.25 : b.box.t + b.box.h * 0.75) : b.box.cy });
+          }
+        }
+      } else if (crewJob === 'soon') {
+        for (const f of b.fills) {
+          if (!f.stagePick && f.toFirst > 0 && f.toFirst <= 21) stops.push({ id: `${b.id}:${f.plantingId}`, b, f, gName, crop: f.crop, sub: `${f.variety || 'Standard'} · ${f.stage}`, fill: f.fill || '#c57a17', x: f.box.cx, y: f.box.cy });
+        }
+      } else {
+        const f = b.fills[0] || null;
+        stops.push({ id: `${b.id}:walk`, b, f, gName, crop: f ? f.crop : (b.resting ? 'Turnover' : 'Open'), sub: f ? `${f.variety || 'Standard'}${f.stage ? ' · ' + f.stage : ''}` : 'Empty bed', fill: f ? f.fill : '#8d9690', x: b.box.cx, y: b.box.cy });
+      }
+    }
+
+    // Order stops into a smooth physical walking route (garden by garden, West -> East, North -> South)
+    stops.sort((a, b) => a.gName.localeCompare(b.gName) || Math.round(a.x / 18) - Math.round(b.x / 18) || a.y - b.y);
+    const route = stops.slice(0, 16);
+    const doneN = route.filter(s => crewDone.has(s.id)).length;
+    const key = `${crewJob}|${doneN}|${route.map(s => s.id).join(',')}`;
+
+    if (key !== lastCrewKey) {
+      lastCrewKey = key;
+      const jobs = [
+        ['harvest', 'Harvest Run'],
+        ['open', 'Plant Open'],
+        ['soon', 'Prep ≤21d'],
+        ['walk', 'Block Walk']
+      ].map(([k, lbl]) => `<button type="button" class="co-cr-job" data-cr-job="${k}" aria-pressed="${crewJob === k}">${esc(lbl)}</button>`).join('');
+
+      const listHtml = route.map((st, idx) => {
+        const isDone = crewDone.has(st.id);
+        const url = st.f ? thumbUrl(st.f.cropId, st.f.varietyId) : '';
+        const init = (st.crop || '?').trim().slice(0, 1).toUpperCase();
+        const dark = lum(st.fill) > 0.21;
+        const pic = url
+          ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(st.fill)}" data-dark="${dark ? '1' : '0'}">`
+          : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(st.fill)}">${esc(init)}</span>`;
+        return `<div class="co-cr-stop${isDone ? ' done' : ''}" data-cr-stop="${esc(st.id)}" data-cr-bed="${esc(st.b.id)}" data-cr-planting="${esc(st.f ? st.f.plantingId : '')}"><span class="co-cr-num">${idx + 1}</span><span class="co-ask-pic">${pic}</span><span class="co-ask-meta"><b>${esc(st.crop)} · B${esc(st.b.n)}</b><span>${esc(st.gName)} · ${esc(st.sub)}</span></span><button type="button" class="co-cr-chk" data-cr-check="${esc(st.id)}" aria-label="Mark stop ${idx + 1} done">${isDone ? '✓' : ''}</button></div>`;
+      }).join('') || '<div class="co-mg-empty">No stops in view for this job.</div>';
+
+      crewEl.innerHTML = `<div class="co-cr-head"><div class="co-cr-top"><b>Crew Route Briefing</b><small>${doneN} / ${route.length} done</small></div><div class="co-cr-jobs">${jobs}</div></div><div class="co-cr-list">${listHtml}</div>`;
+    }
+    for (const row of crewEl.querySelectorAll('.co-cr-stop')) {
+      row.classList.toggle('hot', !!crewHotId && row.dataset.crStop === crewHotId);
+    }
+    crewEl.hidden = false;
+
+    // Draw clean numbered walking-route pins & dashed trail on the real aerial photo (ZERO text over beds!)
+    if (!route.length) return '';
+    const pts = route.map(s => `${s.x.toFixed(1)},${s.y.toFixed(1)}`).join(' ');
+    let svg = `<polyline points="${pts}" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-opacity="0.72" stroke-dasharray="5 5"/><polyline points="${pts}" fill="none" stroke="#c84010" stroke-width="1.8" stroke-dasharray="5 5"/>`;
+    route.forEach((st, idx) => {
+      const isDone = crewDone.has(st.id), isHot = crewHotId === st.id;
+      const bx = st.f ? st.f.box : st.b.box;
+      if (isHot) svg += `<rect class="co-hot-ring" x="${(bx.l - 2).toFixed(1)}" y="${(bx.t - 2).toFixed(1)}" width="${(bx.w + 4).toFixed(1)}" height="${(bx.h + 4).toFixed(1)}" rx="3"/>`;
+      svg += `<g class="co-cr-pin${isDone ? ' done' : ''}${isHot ? ' hot' : ''}" data-cr-pin="${esc(st.id)}" data-cr-bed="${esc(st.b.id)}" data-cr-planting="${esc(st.f ? st.f.plantingId : '')}"><circle class="co-cr-pin-c" cx="${st.x.toFixed(1)}" cy="${st.y.toFixed(1)}" r="${isHot ? 12 : 10}"/><text class="co-cr-pin-t" x="${st.x.toFixed(1)}" y="${st.y.toFixed(1)}">${isDone ? '✓' : idx + 1}</text></g>`;
+    });
+    return svg;
+  }
+
+  // ── IDEA 36 (SHIFT): Xerox PARC Direct-Manipulation X-Ray Magic Lens (Lens) ──
+  function renderMagicLens(gardens, beds, W, Hh, ox, oy) {
+    const lw = 356, lh = 276;
+    if (magicX == null || magicY == null) {
+      const focusG = pickFocusedGarden(gardens, null, false, null, W, Hh, true);
+      magicX = focusG ? Math.max(16, Math.min(W - lw - 16, Math.round(focusG.box.cx - lw / 2 + 108))) : Math.round(W / 2 - lw / 2);
+      magicY = focusG ? Math.max(106, Math.min(Hh - lh - 78, Math.round(focusG.box.cy - lh / 2))) : Math.round(Hh / 2 - lh / 2);
+    }
+    magicX = Math.max(8, Math.min(W - lw - 8, magicX));
+    magicY = Math.max(54, Math.min(Hh - lh - 72, magicY));
+    magicEl.style.left = (ox + magicX) + 'px';
+    magicEl.style.top = (oy + magicY) + 'px';
+    magicEl.style.width = lw + 'px';
+    magicEl.style.height = lh + 'px';
+
+    const box = { l: magicX, t: magicY, r: magicX + lw, b: magicY + lh };
+    const caught = beds.filter(b => !b.cells && hit(b.box, box, -2)).sort((a, b) => a.box.cx - b.box.cx || a.box.cy - b.box.cy);
+    const plan = App.state.plan, eng = App.state.engine;
+    const key = `${magicTab}|${caught.map(b => b.id).join(',')}`;
+
+    if (key !== lastMagicKey) {
+      lastMagicKey = key;
+      const tabs = [
+        ['names', 'Names'],
+        ['harvest', 'Harvest'],
+        ['season', 'Season']
+      ].map(([k, lbl]) => `<button type="button" class="co-mg-tab" data-mg-tab="${k}" aria-pressed="${magicTab === k}">${esc(lbl)}</button>`).join('');
+
+      const rowsHtml = caught.slice(0, 10).map(b => {
+        const G = gardens.get(b.garden);
+        const first = b.fills[0] || null;
+        if (magicTab === 'season') {
+          const yearP = (plan.plantings || []).filter(p => String(p.bedId) === b.id).map(p => ({ p, r: eng.calc(p) })).filter(x => x.r && x.r.field).sort((a, c) => a.r.field - c.r.field);
+          const seen = new Set();
+          const chips = [];
+          for (const { r } of yearP) {
+            const dt = r.field.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            const k = `${r.c.name}|${dt}`;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            const col = eng.cropColor(r.c);
+            chips.push(`<span class="co-mg-r" style="background:${esc(col)};color:${lum(col) > 0.21 ? '#13241c' : '#ffffff'}">${esc(r.c.name)} ${esc(dt)}</span>`);
+          }
+          return `<button type="button" class="co-mg-row" data-mg-bed="${esc(b.id)}"><span class="co-bd-num">B${esc(b.n)}</span><span class="co-bd-dot" style="background:${esc(first ? first.fill : '#9aa39d')}"></span><span class="co-mg-relays">${chips.slice(0, 4).join('') || '<span class="co-ask-meta"><span>No plantings</span></span>'}</span><span class="co-bd-tag">${chips.length}×</span></button>`;
+        }
+        if (!first) {
+          return `<button type="button" class="co-mg-row" data-mg-bed="${esc(b.id)}"><span class="co-bd-num">B${esc(b.n)}</span><span class="co-bd-dot" style="background:var(--line-soft)"></span><span class="co-ask-meta"><b>${b.resting ? 'Turnover' : 'Open ground'}</b><span>${esc(G ? G.name : '')}</span></span><span class="co-bd-tag">${b.resting ? 'Rest' : 'Open'}</span></button>`;
+        }
+        const url = thumbUrl(first.cropId, first.varietyId);
+        const init = (first.crop || '?').trim().slice(0, 1).toUpperCase();
+        const dark = lum(first.fill) > 0.21;
+        const pic = url
+          ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(first.fill)}" data-dark="${dark ? '1' : '0'}">`
+          : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(first.fill)}">${esc(init)}</span>`;
+        const vars = b.fills.map(f => f.variety).filter(Boolean);
+        const sub = magicTab === 'harvest'
+          ? `${first.stagePick ? 'Harvest window open now' : 'Maturing · ' + (first.stagePct || 50) + '% grown'}`
+          : (vars.length ? vars.join(' / ') : (G ? G.name : 'Standard'));
+        return `<button type="button" class="co-mg-row" data-mg-bed="${esc(b.id)}" data-mg-planting="${esc(first.plantingId)}"><span class="co-bd-num">B${esc(b.n)}</span><span class="co-bd-dot">${pic}</span><span class="co-ask-meta"><b>${esc(first.crop)}${b.fills.length > 1 ? ` (${b.fills.length} halves)` : ''}</b><span>${esc(sub)}</span></span><span class="co-bd-tag${first.stagePick ? ' pick' : ''}">${esc(first.stage || 'Grow')}</span></button>`;
+      }).join('') || '<div class="co-mg-empty">Drag this X-Ray Lens over any beds on the aerial map to decode them live.</div>';
+
+      magicEl.innerHTML = `<div class="co-mg-bar" data-mg-drag="1"><b>⋮⋮ X-Ray · ${caught.length} ${caught.length === 1 ? 'bed' : 'beds'}</b><div class="co-mg-tabs">${tabs}</div></div><div class="co-mg-body">${rowsHtml}</div>`;
+    }
+    magicEl.hidden = false;
+
+    // Subtle coral outline on the exact beds caught inside the Magic Lens aperture!
+    let svg = '';
+    for (const b of caught) {
+      svg += `<rect class="co-hot-ring" x="${(b.box.l - 1.5).toFixed(1)}" y="${(b.box.t - 1.5).toFixed(1)}" width="${(b.box.w + 3).toFixed(1)}" height="${(b.box.h + 3).toFixed(1)}" rx="3"/>`;
+    }
+    return svg;
+  }
+
   // ── IDEA 12 (LAB): 1D Horizontal Mac-Dock Fisheye Optical Accordion inside the garden plate ──
   function renderFisheye(gardens, over, obstacles, W, Hh, ox, oy) {
     const valid = g => g && !g.beds.some(b => b.cells) && g.beds.length >= 2;
@@ -3342,6 +3882,7 @@
       unfoldEl.hidden = true; canopyKeyEl.hidden = true; canopyLensEl.hidden = true; sigBarEl.hidden = true;
       chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; prismEl.hidden = true;
       axonEl.hidden = true; profileEl.hidden = true; quiltEl.hidden = true; scoreEl.hidden = true;
+      askEl.hidden = true; morphHudEl.hidden = true; morphCardsEl.hidden = true; boardEl.hidden = true; crewEl.hidden = true; magicEl.hidden = true;
       document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open', 'co-chrono-open', 'co-profile-open');
     };
     if (!active) return clearAll();
@@ -3367,6 +3908,7 @@
       unfoldEl.hidden = true; canopyKeyEl.hidden = true; canopyLensEl.hidden = true; sigBarEl.hidden = true;
       chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; prismEl.hidden = true;
       axonEl.hidden = true; profileEl.hidden = true; quiltEl.hidden = true; scoreEl.hidden = true;
+      askEl.hidden = true; morphHudEl.hidden = true; morphCardsEl.hidden = true; boardEl.hidden = true; crewEl.hidden = true; magicEl.hidden = true;
       document.body.classList.remove('co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open', 'co-chrono-open', 'co-profile-open');
       paintClaude(gardens, beds, over, hot, W, Hh);
       return;
@@ -3387,7 +3929,7 @@
     if (mode !== 'tilt') { tiltEl.hidden = true; lastTiltKey = ''; }
     if (mode !== 'metro') { metroEl.hidden = true; lastMetroKey = ''; }
     if (mode !== 'loom') { loomBarEl.hidden = true; lastLoomKey = ''; }
-    if (mode !== 'unfold') { unfoldEl.hidden = true; lastUnfoldKey = ''; }
+    if (mode !== 'unfold' && mode !== 'morph') { unfoldEl.hidden = true; lastUnfoldKey = ''; }
     if (mode !== 'canopy') { canopyKeyEl.hidden = true; canopyLensEl.hidden = true; lastCanopyKey = ''; }
     if (mode !== 'signal') { sigBarEl.hidden = true; lastSigBarKey = ''; }
     if (mode !== 'chrono') { chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; lastChronoKey = ''; document.body.classList.remove('co-chrono-open'); }
@@ -3396,13 +3938,18 @@
     if (mode !== 'profile') { profileEl.hidden = true; lastProfileKey = ''; document.body.classList.remove('co-profile-open'); }
     if (mode !== 'quilt') { quiltEl.hidden = true; lastQuiltKey = ''; }
     if (mode !== 'score') { scoreEl.hidden = true; lastScoreKey = ''; }
+    if (mode !== 'ask') { askEl.hidden = true; lastAskKey = ''; }
+    if (mode !== 'morph') { morphHudEl.hidden = true; morphCardsEl.hidden = true; lastMorphKey = ''; }
+    if (mode !== 'board') { boardEl.hidden = true; lastBoardKey = ''; }
+    if (mode !== 'crew') { crewEl.hidden = true; lastCrewKey = ''; }
+    if (mode !== 'lens') { magicEl.hidden = true; lastMagicKey = ''; }
     if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level' && mode !== 'fisheye' && mode !== 'slice' && mode !== 'tilt' && mode !== 'loom' && mode !== 'walk' && mode !== 'unfold' && mode !== 'chrono' && mode !== 'prism' && mode !== 'axon' && mode !== 'halo' && mode !== 'profile' && mode !== 'score') spotHintEl.hidden = true;
 
     const lensOn = map.classList.contains('lens-on');
     const deep = ftPx() >= 5.5;
     let ringSvg = '', hideTip = false;
 
-    // Full-stage Frontier views (Compass 90° aerial map, Metro topological subway map)
+    // Full-stage views (Compass 90° aerial map, Metro topological subway map, Board Operating Canvas)
     if (!lensOn && mode === 'compass') {
       list.hidden = true;
       document.body.classList.add('co-focus');
@@ -3416,6 +3963,14 @@
       document.body.classList.add('co-focus');
       layer.querySelector('.co-ink').innerHTML = '';
       renderMetro(gardens);
+      renderLoupe(gardens, beds, hot, W, Hh);
+      return;
+    }
+    if (!lensOn && mode === 'board') {
+      list.hidden = true;
+      document.body.classList.add('co-focus');
+      layer.querySelector('.co-ink').innerHTML = '';
+      renderBoard(gardens, beds);
       renderLoupe(gardens, beds, hot, W, Hh);
       return;
     }
@@ -3537,10 +4092,14 @@
       ringSvg += renderIndex(gardens, hot, W, Hh);
     } else if (!lensOn && mode === 'packets') {
       ringSvg += renderPackets(gardens, hot, W, Hh);
+    } else if (!lensOn && mode === 'crew') {
+      ringSvg += renderCrew(gardens, beds, W, Hh);
     } else {
       stripEl.hidden = true; sliceEl.hidden = true; walkEl.hidden = true; tiltEl.hidden = true; levelEl.hidden = true; indexEl.hidden = true; packetsEl.hidden = true;
-      unfoldEl.hidden = true; chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; prismEl.hidden = true;
-      axonEl.hidden = true; profileEl.hidden = true; scoreEl.hidden = true;
+      const morphInBeds = mode === 'morph' && (morphLock === 'beds' || (morphLock === 'auto' && ftPx() >= 4.8));
+      if (!morphInBeds) unfoldEl.hidden = true;
+      chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; prismEl.hidden = true;
+      axonEl.hidden = true; profileEl.hidden = true; scoreEl.hidden = true; crewEl.hidden = true;
       document.body.classList.remove('co-strip-open', 'co-slice-open', 'co-walk-open', 'co-chrono-open', 'co-profile-open');
     }
 
@@ -3569,7 +4128,7 @@
           s += drawChips(G, hot, obstacles, W, Hh, deep);
         } else if (mode === 'along') {
           s += drawAlong(G, hot, obstacles, W, Hh, deep);
-        } else if (mode === 'strip' || mode === 'slice' || mode === 'walk' || mode === 'tilt' || mode === 'loom' || mode === 'index' || mode === 'level' || mode === 'photos' || mode === 'packets' || mode === 'unfold' || mode === 'canopy' || mode === 'signal' || mode === 'chrono' || mode === 'prism' || mode === 'axon' || mode === 'halo' || mode === 'profile' || mode === 'score') {
+        } else if (mode === 'strip' || mode === 'slice' || mode === 'walk' || mode === 'tilt' || mode === 'loom' || mode === 'index' || mode === 'level' || mode === 'photos' || mode === 'packets' || mode === 'unfold' || mode === 'canopy' || mode === 'signal' || mode === 'chrono' || mode === 'prism' || mode === 'axon' || mode === 'halo' || mode === 'profile' || mode === 'score' || mode === 'ask' || mode === 'crew' || mode === 'lens') {
           s += drawBedNumbers(G, hot, obstacles, W, Hh);
           if ((mode === 'strip' || mode === 'slice') && gardenPitch(G) < 14) s += drawWideRunBlocks(G);
         } else if (mode === 'riffle' || mode === 'fisheye') {
@@ -3582,7 +4141,11 @@
           if (gardenPitch(G) < 14) s += drawWideRunBlocks(G);
         }
       }
-      if (mode === 'halo') {
+      if (mode === 'morph') {
+        s += renderMorph(gardens, over, hot, obstacles, W, Hh, ox, oy);
+      } else if (mode === 'lens') {
+        s += renderMagicLens(gardens, beds, W, Hh, ox, oy);
+      } else if (mode === 'halo') {
         const haloG = pickFocusedGarden(gardens, over, !!haloHotBedId, null, W, Hh, true);
         if (haloG) {
           s += renderHalo(haloG, hot, obstacles, W, Hh);
@@ -3636,39 +4199,45 @@
       for (const G of gardens.values()) s += drawBedNumbers(G, hot, obstacles, W, Hh);
       medallionsEl.hidden = true; riffleEl.hidden = true; fisheyeEl.hidden = true; loomBarEl.hidden = true; spotHintEl.hidden = true;
       canopyKeyEl.hidden = true; canopyLensEl.hidden = true; sigBarEl.hidden = true; quiltEl.hidden = true;
+      askEl.hidden = true; morphHudEl.hidden = true; morphCardsEl.hidden = true; boardEl.hidden = true; crewEl.hidden = true; magicEl.hidden = true;
     }
 
     // 3. Clamped dark-pill garden titles (never collide with beds, flags, rails, loom, toolbars, panels, or #mapBar)
+    const showGardenPills = !(mode === 'morph' && !morphCardsEl.hidden);
     const bedBoxes = beds.map(b => b.box);
-    for (const G of [...gardens.values()].sort((a, b) => b.beds.length - a.beds.length)) {
-      const b = G.box;
-      if (b.r < 0 || b.l > W || b.b < 0 || b.t > Hh) continue;
-      const w = width(G.name.toUpperCase(), 'co-gpill') + 14, h = 18;
-      const usedSide = flagSideByGarden.get(G.g.id);
-      const candidates = usedSide === 'both'
-        ? [[b.l - w - 8, b.t], [b.r + 8, b.t], [b.l, b.b + 74], [b.l, b.t - h - 74]]
-        : usedSide === 'above'
-          ? [[b.l, b.b + 5], [b.l, b.t - h - 70]]
-          : usedSide === 'below'
-            ? [[b.l, b.t - h - 5], [b.l, b.b + 70]]
-            : [[b.l, b.t - h - 5], [b.l, b.b + 5]];
-      for (const [cx, cy] of candidates) {
-        const bx = { l: cx, r: cx + w, t: cy, b: cy + h };
-        if (bx.l < 4 || bx.r > W - 4 || bx.t < 4 || bx.b > Hh - 4) continue;
-        if (bedBoxes.some(o => hit(bx, o, 1)) || kept.some(o => hit(bx, o, 4)) || obstacles.some(o => hit(bx, o, 3))) continue;
-        kept.push(bx);
-        s += `<g class="co-gpill" data-garden="${esc(G.g.id)}"><title>Zoom to ${esc(G.name)}</title><rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="4"/><text x="${(cx + 7).toFixed(1)}" y="${(cy + h / 2).toFixed(1)}">${esc(G.name)}</text></g>`;
-        break;
+    if (showGardenPills) {
+      for (const G of [...gardens.values()].sort((a, b) => b.beds.length - a.beds.length)) {
+        const b = G.box;
+        if (b.r < 0 || b.l > W || b.b < 0 || b.t > Hh) continue;
+        const w = width(G.name.toUpperCase(), 'co-gpill') + 14, h = 18;
+        const usedSide = flagSideByGarden.get(G.g.id);
+        const candidates = usedSide === 'both'
+          ? [[b.l - w - 8, b.t], [b.r + 8, b.t], [b.l, b.b + 74], [b.l, b.t - h - 74]]
+          : usedSide === 'above'
+            ? [[b.l, b.b + 5], [b.l, b.t - h - 70]]
+            : usedSide === 'below'
+              ? [[b.l, b.t - h - 5], [b.l, b.b + 70]]
+              : [[b.l, b.t - h - 5], [b.l, b.b + 5]];
+        for (const [cx, cy] of candidates) {
+          const bx = { l: cx, r: cx + w, t: cy, b: cy + h };
+          if (bx.l < 4 || bx.r > W - 4 || bx.t < 4 || bx.b > Hh - 4) continue;
+          if (bedBoxes.some(o => hit(bx, o, 1)) || kept.some(o => hit(bx, o, 4)) || obstacles.some(o => hit(bx, o, 3))) continue;
+          kept.push(bx);
+          s += `<g class="co-gpill" data-garden="${esc(G.g.id)}"><title>Zoom to ${esc(G.name)}</title><rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="4"/><text x="${(cx + 7).toFixed(1)}" y="${(cy + h / 2).toFixed(1)}">${esc(G.name)}</text></g>`;
+          break;
+        }
       }
     }
 
-    // 4. Spotlight veil & pills (drawn over bed numbers/titles so non-matching areas dim smoothly)
+    // 4. Spotlight veil & Ask Spatial Query veil (drawn over bed numbers/titles so non-matching areas dim smoothly)
     if (!lensOn && mode === 'spotlight') {
       s += drawSpotlight(gardens, beds, hot, obstacles, W, Hh);
+    } else if (!lensOn && mode === 'ask') {
+      s += renderAsk(gardens, beds, obstacles, W, Hh);
     }
 
-    // 5. Wire-free container card on crate/tower yards (except Strip / Index / Packets / Spotlight / Tilt / Walk)
-    const allowContainerCard = !lensOn && !pressed && mode !== 'strip' && mode !== 'index' && mode !== 'packets' && mode !== 'spotlight' && mode !== 'tilt' && mode !== 'walk';
+    // 5. Wire-free container card on crate/tower yards (except Strip / Index / Packets / Spotlight / Tilt / Walk / Shift modes)
+    const allowContainerCard = !lensOn && !pressed && mode !== 'strip' && mode !== 'index' && mode !== 'packets' && mode !== 'spotlight' && mode !== 'tilt' && mode !== 'walk' && mode !== 'ask' && mode !== 'morph' && mode !== 'crew' && mode !== 'lens';
     const isContainerFocus = allowContainerCard && over && over.beds.some(b => b.cells);
     if (isContainerFocus) {
       hideTip = true;
@@ -3822,10 +4391,16 @@
     profileEl = document.createElement('div'); profileEl.className = 'co-profile'; profileEl.hidden = true; profileEl.setAttribute('aria-label', 'Soil and canopy cross-section');
     quiltEl = document.createElement('div'); quiltEl.className = 'co-quilt'; quiltEl.hidden = true; quiltEl.setAttribute('aria-label', 'Proportional crop quilt');
     scoreEl = document.createElement('div'); scoreEl.className = 'co-score'; scoreEl.hidden = true; scoreEl.setAttribute('aria-label', 'Full-season phenology score');
+    askEl = document.createElement('div'); askEl.className = 'co-ask'; askEl.hidden = true; askEl.setAttribute('aria-label', 'Ask the farm spatial query');
+    morphHudEl = document.createElement('div'); morphHudEl.className = 'co-morph-hud'; morphHudEl.hidden = true; morphHudEl.setAttribute('aria-label', 'Semantic zoom altitude control');
+    morphCardsEl = document.createElement('div'); morphCardsEl.className = 'co-morph-cards'; morphCardsEl.hidden = true; morphCardsEl.setAttribute('aria-label', 'Strategic garden cards');
+    boardEl = document.createElement('div'); boardEl.className = 'co-board'; boardEl.hidden = true; boardEl.setAttribute('aria-label', 'Farm operating canvas');
+    crewEl = document.createElement('div'); crewEl.className = 'co-crew'; crewEl.hidden = true; crewEl.setAttribute('aria-label', 'Field crew route briefing');
+    magicEl = document.createElement('div'); magicEl.className = 'co-magic'; magicEl.hidden = true; magicEl.setAttribute('aria-label', 'X-Ray magic lens');
     switcher = buildSwitcher();
-    host.append(compassEl, quiltEl, layer, medallionsEl, tiltEl, metroEl, unfoldEl, prismEl, axonEl, loomBarEl, canopyKeyEl, canopyLensEl, sigBarEl, chronoTopEl, chronoHandleEl, chronoHudEl, profileEl, scoreEl, list, lens, stripEl, sliceEl, walkEl, riffleEl, fisheyeEl, levelEl, spotHintEl, indexEl, packetsEl, loupeEl, switcher);
+    host.append(compassEl, quiltEl, layer, medallionsEl, morphCardsEl, tiltEl, metroEl, boardEl, unfoldEl, prismEl, axonEl, loomBarEl, canopyKeyEl, canopyLensEl, sigBarEl, chronoTopEl, chronoHandleEl, chronoHudEl, profileEl, scoreEl, crewEl, askEl, morphHudEl, magicEl, list, lens, stripEl, sliceEl, walkEl, riffleEl, fisheyeEl, levelEl, spotHintEl, indexEl, packetsEl, loupeEl, switcher);
 
-    // Graceful photo fallbacks across Medallions, Packets, Loom, Walk, Unfold, Canopy, Chrono, and Quilt
+    // Graceful photo fallbacks across Medallions, Packets, Loom, Walk, Unfold, Canopy, Chrono, Quilt, and Shift views
     const photoFallback = cls => e => {
       const img = e.target;
       if (!img || img.tagName !== 'IMG') return;
@@ -3841,14 +4416,24 @@
     canopyLensEl.addEventListener('error', photoFallback('co-med-init'), true);
     chronoHudEl.addEventListener('error', photoFallback('co-med-init'), true);
     quiltEl.addEventListener('error', photoFallback('co-med-init'), true);
+    askEl.addEventListener('error', photoFallback('co-med-init'), true);
+    boardEl.addEventListener('error', photoFallback('co-med-init'), true);
+    crewEl.addEventListener('error', photoFallback('co-med-init'), true);
+    magicEl.addEventListener('error', photoFallback('co-med-init'), true);
     packetsEl.addEventListener('error', photoFallback('co-pkt-init'), true);
 
-    // Clicking a garden name zooms in; clicking a Signal pill or Halo tag opens its planting/bed directly
+    // Clicking a garden name zooms in; clicking a Signal/Ask pill, Halo tag, or Crew route pin opens its planting/bed directly
     layer.addEventListener('click', e => {
       const sig = e.target.closest && e.target.closest('.co-sig-pill');
       if (sig) {
         if (sig.dataset.sigPlanting) App.select({ type: 'planting', id: sig.dataset.sigPlanting });
         else if (sig.dataset.sigBed) App.select({ type: 'bed', id: sig.dataset.sigBed });
+        return;
+      }
+      const pin = e.target.closest && e.target.closest('.co-cr-pin');
+      if (pin) {
+        if (pin.dataset.crPlanting) App.select({ type: 'planting', id: pin.dataset.crPlanting });
+        else if (pin.dataset.crBed) App.select({ type: 'bed', id: pin.dataset.crBed });
         return;
       }
       const halo = e.target.closest && e.target.closest('.co-halo-tag');
@@ -3861,14 +4446,182 @@
       if (t && root.LRFMap && root.LRFMap.fitGarden) root.LRFMap.fitGarden(t.dataset.garden, true);
     });
     layer.addEventListener('pointerover', e => {
-      if (mode !== 'halo') return;
-      const halo = e.target.closest && e.target.closest('.co-halo-tag');
-      const bid = halo ? halo.dataset.haloBed || null : null;
-      if (bid !== haloHotBedId) { haloHotBedId = bid; later(); }
+      if (mode === 'halo') {
+        const halo = e.target.closest && e.target.closest('.co-halo-tag');
+        const bid = halo ? halo.dataset.haloBed || null : null;
+        if (bid !== haloHotBedId) { haloHotBedId = bid; later(); }
+      } else if (mode === 'crew') {
+        const pin = e.target.closest && e.target.closest('.co-cr-pin');
+        const cid = pin ? pin.dataset.crPin || null : null;
+        if (cid !== crewHotId) { crewHotId = cid; later(); }
+      }
     });
     layer.addEventListener('pointerout', e => {
-      if (mode !== 'halo' || !haloHotBedId) return;
-      if (e.target.closest && e.target.closest('.co-halo-tag')) { haloHotBedId = null; later(); }
+      if (mode === 'halo' && haloHotBedId && e.target.closest && e.target.closest('.co-halo-tag')) { haloHotBedId = null; later(); }
+      if (mode === 'crew' && crewHotId && e.target.closest && e.target.closest('.co-cr-pin')) { crewHotId = null; later(); }
+    });
+
+    // Idea 32 (SHIFT): Zero-Label Conversational Spatial Query Engine (Ask)
+    askEl.addEventListener('input', e => {
+      if (e.target && e.target.matches('[data-ask-input]')) {
+        askQuery = e.target.value;
+        lastAskKey = '';
+        later();
+      }
+    });
+    askEl.addEventListener('click', e => {
+      if (e.target.closest && e.target.closest('[data-ask-clear]')) {
+        askQuery = '';
+        lastAskKey = '';
+        const inp = askEl.querySelector('[data-ask-input]');
+        if (inp) inp.value = '';
+        later();
+        return;
+      }
+      const chip = e.target.closest && e.target.closest('[data-ask-preset]');
+      if (chip) {
+        const val = chip.dataset.askPreset || '';
+        askQuery = askQuery.trim().toLowerCase() === val ? '' : val;
+        lastAskKey = '';
+        const inp = askEl.querySelector('[data-ask-input]');
+        if (inp) inp.value = askQuery;
+        later();
+        return;
+      }
+      const row = e.target.closest && e.target.closest('[data-ask-bed]');
+      if (row) {
+        const gid = row.dataset.askGarden;
+        const G = gid && gardensNow.get(gid);
+        const M = map.getBoundingClientRect();
+        if (G && (G.box.r < 0 || G.box.l > M.width || G.box.b < 0 || G.box.t > M.height) && root.LRFMap && root.LRFMap.fitGarden) {
+          root.LRFMap.fitGarden(gid, true);
+        }
+        if (row.dataset.askPlanting) App.select({ type: 'planting', id: row.dataset.askPlanting });
+        else if (row.dataset.askBed) App.select({ type: 'bed', id: row.dataset.askBed });
+      }
+    });
+
+    // Idea 33 (SHIFT): True Continuous Semantic-Zoom Altitude Morphing (Morph)
+    morphHudEl.addEventListener('click', e => {
+      const btn = e.target.closest && e.target.closest('[data-mo-tier]');
+      if (!btn) return;
+      morphLock = btn.dataset.moTier || 'auto';
+      lastMorphKey = '';
+      if (morphLock === 'farm' && root.LRFMap && root.LRFMap.fit) {
+        root.LRFMap.fit();
+      } else if (morphLock === 'beds' && ftPx() < 3.5 && gardensNow.size && root.LRFMap && root.LRFMap.fitGarden) {
+        const best = [...gardensNow.values()].filter(g => !g.beds.some(b => b.cells) && g.beds.length).sort((a, b) => b.beds.length - a.beds.length)[0];
+        if (best) root.LRFMap.fitGarden(best.g.id, true);
+      }
+      later();
+    });
+    morphCardsEl.addEventListener('click', e => {
+      const card = e.target.closest && e.target.closest('[data-mo-garden]');
+      if (card && card.dataset.moGarden && root.LRFMap && root.LRFMap.fitGarden) {
+        morphLock = 'auto';
+        lastMorphKey = '';
+        root.LRFMap.fitGarden(card.dataset.moGarden, true);
+      }
+    });
+
+    // Idea 34 (SHIFT): Spatial-List Unity — Farm Operating Canvas + Aerial Minimap (Board)
+    boardEl.addEventListener('pointerover', e => {
+      const row = e.target.closest && e.target.closest('[data-bd-bed]');
+      const bid = row ? row.dataset.bdBed || null : null;
+      const gid = row ? row.dataset.bdGarden || null : null;
+      if (bid !== boardHotBedId || gid !== boardHotGardenId) {
+        boardHotBedId = bid;
+        boardHotGardenId = gid;
+        later();
+      }
+    });
+    boardEl.addEventListener('pointerleave', () => {
+      if (boardHotBedId || boardHotGardenId) { boardHotBedId = null; boardHotGardenId = null; later(); }
+    });
+    boardEl.addEventListener('click', e => {
+      const grp = e.target.closest && e.target.closest('[data-bd-group]');
+      if (grp) {
+        boardGroup = grp.dataset.bdGroup || 'garden';
+        lastBoardKey = '';
+        later();
+        return;
+      }
+      const mini = e.target.closest && e.target.closest('[data-bd-minigarden], [data-bd-minig]');
+      if (mini) {
+        const gid = mini.dataset.bdMinigarden || mini.dataset.bdMinig;
+        const col = gid && boardEl.querySelector(`[data-bd-col="${gid}"]`);
+        if (col && col.scrollIntoView) col.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        return;
+      }
+      const row = e.target.closest && e.target.closest('[data-bd-bed]');
+      if (row) {
+        if (row.dataset.bdPlanting) App.select({ type: 'planting', id: row.dataset.bdPlanting });
+        else if (row.dataset.bdBed) App.select({ type: 'bed', id: row.dataset.bdBed });
+      }
+    });
+
+    // Idea 35 (SHIFT): Job-Driven Field-Crew Route Briefing (Crew)
+    crewEl.addEventListener('pointerover', e => {
+      const st = e.target.closest && e.target.closest('[data-cr-stop]');
+      const cid = st ? st.dataset.crStop || null : null;
+      if (cid !== crewHotId) { crewHotId = cid; later(); }
+    });
+    crewEl.addEventListener('pointerleave', () => {
+      if (crewHotId) { crewHotId = null; later(); }
+    });
+    crewEl.addEventListener('click', e => {
+      const job = e.target.closest && e.target.closest('[data-cr-job]');
+      if (job) {
+        crewJob = job.dataset.crJob || 'harvest';
+        lastCrewKey = '';
+        later();
+        return;
+      }
+      const chk = e.target.closest && e.target.closest('[data-cr-check]');
+      if (chk) {
+        e.stopPropagation();
+        const sid = chk.dataset.crCheck;
+        if (crewDone.has(sid)) crewDone.delete(sid);
+        else crewDone.add(sid);
+        lastCrewKey = '';
+        later();
+        return;
+      }
+      const st = e.target.closest && e.target.closest('[data-cr-stop]');
+      if (st) {
+        if (st.dataset.crPlanting) App.select({ type: 'planting', id: st.dataset.crPlanting });
+        else if (st.dataset.crBed) App.select({ type: 'bed', id: st.dataset.crBed });
+      }
+    });
+
+    // Idea 36 (SHIFT): Xerox PARC Direct-Manipulation X-Ray Magic Lens (Lens)
+    magicEl.addEventListener('pointerdown', e => {
+      if (e.target.closest && e.target.closest('.co-mg-tab')) return;
+      const bar = e.target.closest && e.target.closest('[data-mg-drag]');
+      if (!bar) return;
+      e.preventDefault();
+      magicDrag = { sx: e.clientX, sy: e.clientY, x0: magicX || 0, y0: magicY || 0 };
+    });
+    root.addEventListener('pointermove', e => {
+      if (!magicDrag) return;
+      magicX = magicDrag.x0 + (e.clientX - magicDrag.sx);
+      magicY = magicDrag.y0 + (e.clientY - magicDrag.sy);
+      later();
+    });
+    root.addEventListener('pointerup', () => { if (magicDrag) magicDrag = null; });
+    magicEl.addEventListener('click', e => {
+      const tab = e.target.closest && e.target.closest('[data-mg-tab]');
+      if (tab) {
+        magicTab = tab.dataset.mgTab || 'names';
+        lastMagicKey = '';
+        later();
+        return;
+      }
+      const row = e.target.closest && e.target.closest('[data-mg-bed]');
+      if (row) {
+        if (row.dataset.mgPlanting) App.select({ type: 'planting', id: row.dataset.mgPlanting });
+        else if (row.dataset.mgBed) App.select({ type: 'bed', id: row.dataset.mgBed });
+      }
     });
 
     // Idea 27 (NOVA): 3D Isometric Extruded Raised-Bed Sculpture (Axon)
@@ -4296,7 +5049,7 @@
     mo.observe(document.body, { attributes: true, attributeFilter: ['data-layout', 'data-view', 'data-sel'] });
     mo.observe(map, { attributes: true, attributeFilter: ['class'] });
     if ($('mapLabelToggle')) mo.observe($('mapLabelToggle'), { attributes: true, attributeFilter: ['aria-pressed'] });
-    if (root.LRFThumbs && root.LRFThumbs.on) root.LRFThumbs.on(() => { lastMedKey = ''; lastPktKey = ''; lastLoomKey = ''; lastWalkKey = ''; later(); });
+    if (root.LRFThumbs && root.LRFThumbs.on) root.LRFThumbs.on(() => { lastMedKey = ''; lastPktKey = ''; lastLoomKey = ''; lastWalkKey = ''; lastAskKey = ''; lastBoardKey = ''; lastCrewKey = ''; lastMagicKey = ''; later(); });
     root.addEventListener('resize', later);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measured.clear(); later(); });
     later();
