@@ -1,13 +1,14 @@
-/* The map's words (issue #184): interactive preview of 20 cartographic & spatial label concepts + Claude 0.125 call-outs
+/* The map's words (issue #184): interactive preview of 25 cartographic & spatial label concepts + Claude 0.125 call-outs
  * and a true 2.6× Optical Magnifier Loupe at whole-farm zoom.
  *
- * Round 4 (FRONTIER):
- *   compass   — True Live 90° Rotated Aerial Map (turns the actual satellite photo & beds 90° so vertical beds become horizontal!)
- *   tilt      — 2.5D Perspective Diorama with counter-rotated upright 3D botanical field stakes
- *   metro     — Harry Beck / Vignelli Topological Farm Subway Map with glowing cross-farm crop transit lines
- *   loom      — Organic translucent watercolor Bézier silk ribbons fanning up to a photo-medallion gallery
- *   walk      — Guided First-Person Headland Field Walk (←/→ stepper) with full-season past → now → next relay
+ * Round 5 (APEX):
+ *   unfold    — Continuous Cartographic Accordion Unfold (live 1.0×–3.4× horizontal drafting plate tethered to the aerial photo)
+ *   canopy    — Procedural Living-Botanical Foliage Map (growth-stage plant silhouettes inside beds + frosted specimen lens)
+ *   signal    — Agronomic Field-Action Triage Map ("Only label what needs your hands": Pick Now, Soon, Open)
+ *   chrono    — Live Draggable Split-Time Curtain (wipe Today ↔ +45d/+60d/+90d directly across real aerial beds)
+ *   prism     — Exploded 2.5D Translucent Botanical Glass Layers (split crop families into sparse horizontal-labeled strata)
  *
+ * Round 4 (FRONTIER): compass, tilt, metro, loom, walk
  * Round 3 (LAB):      fisheye, rails, bands, slice, packets
  * Round 2 (R2):       photos, riffle, level, spotlight, index
  * Round 1 (R1):       flags, pills, chips, strip, along, claude
@@ -20,6 +21,13 @@
   const NS = 'http://www.w3.org/2000/svg', $ = id => document.getElementById(id);
   const RAIL = 4, MOST = 12, LENS = 44, LENS_MOST = 7, FAR = 2.4, LOUPE_FAR = 3.4, LOUPE_R = 102, LOUPE_Z = 2.6;
   const STYLE_KEY = 'lrf.map.labelStyle', LOUPE_KEY = 'lrf.map.loupe';
+  const APEX_MODES = [
+    ['unfold', 'Unfold', 'Continuous accordion unfold (1×–3.4× slider) expanding vertical beds into full horizontal cards right over the aerial map'],
+    ['canopy', 'Canopy', 'Living procedural botanical foliage inside every bed scaled by growth stage, with visual key & specimen lens'],
+    ['signal', 'Signal', 'Agronomic field-action triage: silences quietly growing beds and labels only Pick Now, Soon, and Open'],
+    ['chrono', 'Chrono', 'Live draggable vertical time-shutter wiping Today ↔ +45d/+60d/+90d directly across the real aerial garden'],
+    ['prism', 'Prism', 'Exploded translucent crop-family glass strata aligned bed-for-bed so horizontal labels never collide']
+  ];
   const FRONTIER_MODES = [
     ['compass', 'Compass', 'True 90° rotated aerial map: turns the real satellite photo & vertical beds horizontal'],
     ['tilt', 'Tilt', '2.5D perspective garden diorama with upright 3D botanical field stakes'],
@@ -50,14 +58,15 @@
     ['claude', 'Claude', 'Original 0.125 leader-line call-outs for comparison']
   ];
   const WAVES = [
+    ['apex', 'Apex', APEX_MODES],
     ['frontier', 'Frontier', FRONTIER_MODES],
     ['lab', 'Lab', LAB_MODES],
     ['r2', 'R2', R2_MODES],
     ['r1', 'R1', R1_MODES]
   ];
-  const ALL_MODES = [...FRONTIER_MODES, ...LAB_MODES, ...R2_MODES, ...R1_MODES];
+  const ALL_MODES = [...APEX_MODES, ...FRONTIER_MODES, ...LAB_MODES, ...R2_MODES, ...R1_MODES];
   const waveOf = k => (WAVES.find(([, , list0]) => list0.some(([m]) => m === k)) || WAVES[0])[0];
-  let mode = 'compass', activeWave = 'frontier', loupeOn = true;
+  let mode = 'unfold', activeWave = 'apex', loupeOn = true;
   try {
     const savedMode = root.localStorage.getItem(STYLE_KEY);
     if (ALL_MODES.some(([k]) => k === savedMode)) { mode = savedMode; activeWave = waveOf(mode); }
@@ -65,7 +74,7 @@
     if (savedLoupe === '0' || savedLoupe === '1') loupeOn = savedLoupe === '1';
   } catch (_) { /* a browser that keeps nothing uses defaults */ }
 
-  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, fisheyeEl, sliceEl, packetsEl, compassEl, tiltEl, metroEl, loomBarEl, walkEl, words, wordsSm, App;
+  let map, host, layer, list, lens, switcher, stripEl, loupeEl, medallionsEl, riffleEl, levelEl, spotHintEl, indexEl, fisheyeEl, sliceEl, packetsEl, compassEl, tiltEl, metroEl, loomBarEl, walkEl, unfoldEl, canopyKeyEl, canopyLensEl, sigBarEl, chronoTopEl, chronoHandleEl, chronoHudEl, prismEl, words, wordsSm, App;
   let pointer = null, raf = 0, ROW = 24, pressed = false;
   let stripHover = false, stripGardenId = null, stripHotBedId = null, stripHotCrop = null, lastStripKey = '';
   let levelHover = false, levelGardenId = null, levelHotBedId = null, levelDismissedId = null, lastLvlKey = '';
@@ -78,6 +87,11 @@
   let metroHotCropId = null, lastMetroKey = '';
   let loomHover = false, loomGardenId = null, loomHotCrop = null, lastLoomKey = '';
   let walkHover = false, walkGardenId = null, walkIdx = 4, lastWalkKey = '';
+  let unfoldHover = false, unfoldGardenId = null, unfoldScale = 2.8, lastUnfoldKey = '';
+  let canopyHover = false, canopyGardenId = null, canopyHotCrop = null, lastCanopyKey = '';
+  let sigFilter = 'all', lastSigBarKey = '';
+  let chronoHover = false, chronoGardenId = null, chronoDays = 45, chronoFrac = 0.46, chronoDrag = null, lastChronoKey = '';
+  let prismHover = false, prismGardenId = null, prismSoloGroup = null, prismHotGroup = null, lastPrismKey = '';
   let libSpot = null, lastMedKey = '';
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -128,7 +142,7 @@
   // Safe UI obstacle rects inside #map so titles, medallions, flags, rails, and cards never collide with UI chrome
   function uiObstacles(M) {
     const out = [];
-    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-slice', '.co-walk', '.co-index', '.co-level', '.co-packets', '.co-loom-bar', '.co-compass-hud']) {
+    for (const sel of ['.map-tools', '.co-switcher', '.map-scale', '#mapBar', '.co-strip', '.co-slice', '.co-walk', '.co-index', '.co-level', '.co-packets', '.co-loom-bar', '.co-compass-hud', '.co-unfold', '.co-canopy-key', '.co-sig-bar', '.co-chrono-top', '.co-chrono-hud', '.co-prism']) {
       const el = document.querySelector(sel);
       if (!el || el.hidden || (!el.offsetWidth && !el.offsetHeight)) continue;
       const r = el.getBoundingClientRect();
@@ -158,47 +172,44 @@
     return '';
   }
 
-  // Growth / harvest stage summary on the active map date (for Slice scanner)
+  // Growth / harvest stage summary on the active map date (for Slice, Walk, Unfold, Canopy, Signal, Chrono)
   function stageOf(r, curDay) {
-    if (!r || !curDay || !r.field || !r.first) return { stage: '', stagePick: false, stagePct: 0 };
+    if (!r || !curDay || !r.field || !r.first) return { stage: '', stagePick: false, stagePct: 0, toFirst: 999, toLast: 999, isTurnover: false };
     const msDay = 86400000;
     const toFirst = Math.round((r.first - curDay) / msDay);
     const toLast = r.last ? Math.round((r.last - curDay) / msDay) : 0;
     if (toFirst > 0) {
       const growSpan = Math.max(1, Math.round((r.first - r.field) / msDay));
       const pct = Math.max(8, Math.min(96, Math.round(((growSpan - toFirst) / growSpan) * 100)));
-      return { stage: `in ${toFirst}d`, stagePick: false, stagePct: pct };
+      return { stage: `in ${toFirst}d`, stagePick: false, stagePct: pct, toFirst, toLast, isTurnover: false };
     }
     if (toLast >= 0) {
       const pickSpan = Math.max(1, Math.round((r.last - r.first) / msDay) + 1);
       const pct = Math.max(12, Math.min(100, Math.round(((pickSpan - toLast) / pickSpan) * 100)));
-      return { stage: toLast === 0 ? 'Last pick' : `Pick ${toLast}d`, stagePick: true, stagePct: pct };
+      return { stage: toLast === 0 ? 'Last pick' : `Pick ${toLast}d`, stagePick: true, stagePct: pct, toFirst, toLast, isTurnover: false };
     }
-    return { stage: 'Turnover', stagePick: false, stagePct: 100 };
+    return { stage: 'Turnover', stagePick: false, stagePct: 100, toFirst, toLast, isTurnover: true };
   }
 
-  // Proportional filled + empty segments along a bed's primary axis (for Riffle, Level & Fisheye)
+  // Proportional filled + empty segments along a bed's primary axis (for Riffle, Level, Fisheye, Unfold, Prism)
   function bedSegments(b) {
     const up = b.up;
     const start = up ? b.box.t : b.box.l;
     const total = Math.max(1, up ? b.box.h : b.box.w);
-    if (!b.fills.length) return [{ empty: true, frac: 1, crop: 'Empty', variety: '', fill: '', cropId: '', varietyId: '', plantingId: '' }];
+    const blank = frac => ({ empty: true, frac, crop: b.resting ? 'Turnover' : 'Open', variety: '', fill: '', cropId: '', varietyId: '', plantingId: '', stage: b.resting ? 'Turnover' : 'Open', stagePick: false, stagePct: 0, toFirst: 999, toLast: 999, groupId: '', groupName: '', groupColor: '' });
+    if (!b.fills.length) return [blank(1)];
     const sorted = [...b.fills].sort((a, c) => up ? a.box.t - c.box.t : a.box.l - c.box.l);
     const segs = [];
     let cursor = start;
     for (const f of sorted) {
       const s0 = Math.max(cursor, up ? f.box.t : f.box.l);
       const s1 = Math.min(start + total, up ? f.box.b : f.box.r);
-      if (s0 - cursor > total * 0.06) {
-        segs.push({ empty: true, frac: (s0 - cursor) / total, crop: 'Empty', variety: '', fill: '', cropId: '', varietyId: '', plantingId: '' });
-      }
+      if (s0 - cursor > total * 0.06) segs.push(blank((s0 - cursor) / total));
       const len = Math.max(total * 0.06, s1 - s0);
-      segs.push({ empty: false, frac: len / total, crop: f.crop, variety: f.variety, fill: f.fill, cropId: f.cropId, varietyId: f.varietyId, plantingId: f.plantingId });
+      segs.push({ empty: false, frac: len / total, crop: f.crop, variety: f.variety, fill: f.fill, cropId: f.cropId, varietyId: f.varietyId, plantingId: f.plantingId, stage: f.stage, stagePick: f.stagePick, stagePct: f.stagePct, toFirst: f.toFirst, toLast: f.toLast, groupId: f.groupId, groupName: f.groupName, groupColor: f.groupColor });
       cursor = Math.max(cursor, s1);
     }
-    if (start + total - cursor > total * 0.06) {
-      segs.push({ empty: true, frac: (start + total - cursor) / total, crop: 'Empty', variety: '', fill: '', cropId: '', varietyId: '', plantingId: '' });
-    }
+    if (start + total - cursor > total * 0.06) segs.push(blank((start + total - cursor) / total));
     return segs;
   }
 
@@ -220,7 +231,8 @@
       const fills = [...el.querySelectorAll('.bed-fill')].map(f => {
         if (f.dataset.planting) {
           const p = plOf.get(String(f.dataset.planting)), r = p && eng.calc(p);
-          const st = r ? stageOf(r, curDay) : { stage: '', stagePick: false, stagePct: 0 };
+          const st = r ? stageOf(r, curDay) : { stage: '', stagePick: false, stagePct: 0, toFirst: 999, toLast: 999, isTurnover: false };
+          const grp = r && eng.colorGroup ? eng.colorGroup(r.c) : { id: 'other', name: 'Other crops', color: '#7c8279' };
           return r ? {
             box: rel(f.getBoundingClientRect()),
             fill: f.getAttribute('fill') || '',
@@ -231,11 +243,18 @@
             plantingId: String(p.id),
             stage: st.stage,
             stagePick: st.stagePick,
-            stagePct: st.stagePct
+            stagePct: st.stagePct,
+            toFirst: st.toFirst,
+            toLast: st.toLast,
+            isTurnover: st.isTurnover,
+            groupId: String(grp.id || 'other'),
+            groupName: String(grp.name || 'Other crops'),
+            groupColor: String(grp.color || f.getAttribute('fill') || '#7c8279')
           } : null;
         }
         if (f.dataset.crop) {
           const c = eng.crop(f.dataset.crop);
+          const grp = c && eng.colorGroup ? eng.colorGroup(c) : { id: 'other', name: 'Other crops', color: '#7c8279' };
           return c ? {
             box: rel(f.getBoundingClientRect()),
             fill: f.getAttribute('fill') || '',
@@ -246,12 +265,18 @@
             plantingId: '',
             stage: '',
             stagePick: false,
-            stagePct: 0
+            stagePct: 0,
+            toFirst: 999,
+            toLast: 999,
+            isTurnover: false,
+            groupId: String(grp.id || 'other'),
+            groupName: String(grp.name || 'Other crops'),
+            groupColor: String(grp.color || f.getAttribute('fill') || '#7c8279')
           } : null;
         }
         return null;
       }).filter(Boolean);
-      const b = { bed, id: String(bed.id), n: String(bed.bed), box: rel((el.querySelector('.bed-base') || el).getBoundingClientRect()), fills, garden: String(bed.gardenId) };
+      const b = { bed, id: String(bed.id), n: String(bed.bed), box: rel((el.querySelector('.bed-base') || el).getBoundingClientRect()), fills, garden: String(bed.gardenId), resting: el.classList.contains('is-resting') };
       b.cells = fills.length > new Set(fills.map(f => f.crop + '|' + f.variety)).size && new Set(fills.map(f => f.crop)).size > 1;
       b.up = b.box.h >= b.box.w;
       beds.push(b);
@@ -849,6 +874,667 @@
     const badgeW = 54, bx = Math.max(8, Math.min(W - badgeW - 8, b.box.cx - badgeW / 2)), by = Math.min(Hh - 96, b.box.b + 6);
     const beacon = `<rect class="co-hot-ring" x="${(b.box.l - 2).toFixed(1)}" y="${(b.box.t - 2).toFixed(1)}" width="${(b.box.w + 4).toFixed(1)}" height="${(b.box.h + 4).toFixed(1)}" rx="4"/><rect class="co-slice-cap" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${badgeW}" height="18" rx="4"/><text class="co-slice-cap-txt" x="${(bx + badgeW / 2).toFixed(1)}" y="${(by + 9).toFixed(1)}">Bed ${esc(b.n)}</text>`;
     return `<defs><mask id="coWalkMask"><rect x="0" y="0" width="${W}" height="${Hh}" fill="#ffffff"/>${neigh}${cutout}</mask></defs><rect class="co-spot-veil" x="0" y="0" width="${W}" height="${Hh}" mask="url(#coWalkMask)"/>${beacon}`;
+  }
+
+  // ── IDEA 22 (APEX): Continuous Cartographic Accordion Unfold (live 1.0×–3.4× horizontal drafting plate) ──
+  function renderUnfold(G, hot, W, Hh, ox, oy) {
+    if (!G || G.beds.some(b => b.cells)) {
+      unfoldEl.hidden = true;
+      lastUnfoldKey = '';
+      return '';
+    }
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+    if (!ordered.length) { unfoldEl.hidden = true; return ''; }
+
+    unfoldGardenId = String(G.g.id);
+    const spotCropId = (libSpot && libSpot.cropId) || '';
+    const hotBedId = hot && hot.b ? hot.b.id : null;
+    const key = `${unfoldGardenId}|${ordered.map(b => b.id + ':' + b.fills.map(f => f.plantingId + f.stage).join('.')).join(',')}`;
+
+    if (key !== lastUnfoldKey) {
+      lastUnfoldKey = key;
+      const colsHtml = ordered.map(b => {
+        const segs = bedSegments(b);
+        const segsHtml = segs.map(seg => {
+          const flexGrow = Math.max(10, Math.round(seg.frac * 100));
+          if (seg.empty) {
+            return `<button type="button" class="co-uf-seg empty" style="flex-grow:${flexGrow}" data-uf-bed="${esc(b.id)}"><span class="co-uf-var">${esc(seg.crop)}</span></button>`;
+          }
+          const lightInk = lum(seg.fill) <= 0.21;
+          const inkStyle = lightInk ? 'color:#ffffff' : 'color:#13241c';
+          const url = thumbUrl(seg.cropId, seg.varietyId);
+          const init = (seg.crop || '?').trim().slice(0, 1).toUpperCase();
+          const pic = url
+            ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(seg.fill || '#5b7f64')}" data-dark="${lightInk ? '0' : '1'}">`
+            : `<span class="co-med-init${lightInk ? '' : ' dark'}" style="background:${esc(seg.fill || '#5b7f64')}">${esc(init)}</span>`;
+          const stageBadge = seg.stage ? `<span class="co-uf-stage${seg.stagePick ? ' pick' : ''}">${esc(seg.stage)}</span>` : '';
+          return `<button type="button" class="co-uf-seg" style="flex-grow:${flexGrow};background:${esc(seg.fill || '#9fb69a')};${inkStyle}" data-uf-bed="${esc(b.id)}" data-uf-planting="${esc(seg.plantingId)}" data-uf-crop="${esc(seg.cropId)}"><span class="co-uf-pic">${pic}</span><span class="co-uf-crop">${esc(seg.crop)}</span>${seg.variety ? `<span class="co-uf-var">${esc(seg.variety)}</span>` : ''}${stageBadge}</button>`;
+        }).join('');
+        return `<div class="co-uf-col" data-uf-col="${esc(b.id)}"><span class="co-uf-num">${esc(b.n)}</span><div class="co-uf-track">${segsHtml}</div></div>`;
+      }).join('');
+      unfoldEl.innerHTML = `<div class="co-uf-head"><div class="co-uf-title"><b>${esc(G.name)}</b><small>${ordered.length} beds · North-up accordion plate</small></div><label class="co-uf-ctrl"><span>Fold</span><input type="range" class="co-uf-slider" min="1.0" max="3.4" step="0.1" value="${unfoldScale.toFixed(1)}" aria-label="Accordion unfold width"><span>Unfold</span><span class="co-uf-scale">${unfoldScale.toFixed(1)}×</span></label></div><div class="co-uf-grid">${colsHtml}</div>`;
+    }
+
+    // Live continuous accordion width & spotlight state without resetting slider drag
+    const t = Math.max(0, Math.min(1, (unfoldScale - 1.0) / 2.4));
+    const maxW = Math.min(W - 28, Math.max(G.box.w * 2.8, ordered.length * 84));
+    const minW = Math.max(260, Math.min(maxW, G.box.w + 24));
+    const panelW = Math.round(minW + (maxW - minW) * t);
+    const panelH = Math.min(Hh - 178, Math.max(300, Math.round(G.box.h + 54)));
+    const px = Math.max(16, Math.min(W - panelW - 16, Math.round(G.box.cx - panelW / 2)));
+    const py = Math.max(100, Math.min(Hh - panelH - 70, Math.round(G.box.cy - panelH / 2)));
+
+    unfoldEl.style.left = (ox + px) + 'px';
+    unfoldEl.style.top = (oy + py) + 'px';
+    unfoldEl.style.width = panelW + 'px';
+    unfoldEl.style.height = panelH + 'px';
+    unfoldEl.hidden = false;
+
+    const scLab = unfoldEl.querySelector('.co-uf-scale');
+    if (scLab) scLab.textContent = unfoldScale.toFixed(1) + '×';
+    const compact = panelW / Math.max(1, ordered.length) < 48;
+    for (const col of unfoldEl.querySelectorAll('.co-uf-col')) {
+      const cid = col.dataset.ufCol;
+      const matchesLib = !spotCropId || [...col.querySelectorAll('[data-uf-crop]')].some(el => el.dataset.ufCrop === spotCropId);
+      col.classList.toggle('hot', cid === hotBedId || (!!spotCropId && matchesLib));
+      col.classList.toggle('dim', !!spotCropId && !matchesLib);
+      for (const v of col.querySelectorAll('.co-uf-var, .co-uf-stage')) v.hidden = compact;
+    }
+
+    // Draw translucent architectural projection wings tethering the unfolded drafting plate back to the real aerial garden footprint
+    const lWing = `<polygon class="co-uf-wing" points="${G.box.l.toFixed(1)},${G.box.t.toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)} ${px.toFixed(1)},${(py + panelH).toFixed(1)} ${G.box.l.toFixed(1)},${G.box.b.toFixed(1)}"/>`;
+    const rWing = `<polygon class="co-uf-wing" points="${G.box.r.toFixed(1)},${G.box.t.toFixed(1)} ${(px + panelW).toFixed(1)},${py.toFixed(1)} ${(px + panelW).toFixed(1)},${(py + panelH).toFixed(1)} ${G.box.r.toFixed(1)},${G.box.b.toFixed(1)}"/>`;
+    return `${lWing}${rWing}`;
+  }
+
+  // ── IDEA 23 (APEX): Procedural Living-Botanical Foliage Canopy + Frosted Field Specimen Lens ──
+  function botanicalKind(crop, groupId) {
+    const nm = String(crop || '').toLowerCase();
+    if (groupId === 'flowers' || /zinnia|dahlia|cosmos|anemone|sunflower|celosia|snapdragon|marigold|lisianthus|ranunculus|sweet pea|crocosmia|yarrow|strawflower/.test(nm)) return 'flower';
+    if (groupId === 'alliums' || /scallion|onion|shallot|leek|garlic|chive/.test(nm)) return 'allium';
+    if (/carrot|fennel|parsnip|dill|cilantro|celeriac|celery/.test(nm)) return 'root';
+    if (/beet|radish|turnip|kohlrabi|rutabaga/.test(nm)) return 'beet';
+    if (groupId === 'brassicas' || /kale|cabbage|broccoli|pak choi|bok choy|cauliflower|brussels|collard|mustard|arugula/.test(nm)) return 'brassica';
+    if (groupId === 'legumes' || /bean|pea|edamame/.test(nm)) return 'legume';
+    if (groupId === 'nightshades' || /tomato|pepper|eggplant|potato|ground cherry|tomatillo/.test(nm)) return 'nightshade';
+    if (groupId === 'cucurbits' || /cucumber|squash|melon|zucchini|pumpkin|gourd/.test(nm)) return 'cucurbit';
+    if (groupId === 'herbs' || /basil|parsley|mint|thyme|oregano|sage|rosemary/.test(nm)) return 'herb';
+    if (groupId === 'berries' || /berry|strawberry|raspberry|blackberry|blueberry/.test(nm)) return 'berry';
+    return 'rosette';
+  }
+
+  function botanicalGlyph(kind, cx, cy, r, fill, ripe) {
+    const c = fill || '#6ea162', x = cx.toFixed(1), y = cy.toFixed(1), rr = r.toFixed(1);
+    const halo = ripe ? `<circle cx="${x}" cy="${y}" r="${(r * 1.18).toFixed(1)}" fill="none" stroke="#f7d154" stroke-width="1.35" stroke-opacity="0.92"/>` : '';
+    if (kind === 'flower') {
+      let petals = '';
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const px = cx + Math.cos(a) * r * 0.62, py = cy + Math.sin(a) * r * 0.62;
+        petals += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${(r * 0.40).toFixed(1)}" fill="${esc(c)}" stroke="rgba(255,255,255,0.45)" stroke-width="0.5"/>`;
+      }
+      return `${halo}<circle cx="${x}" cy="${y}" r="${(r * 0.88).toFixed(1)}" fill="#3e623f" fill-opacity="0.72"/>${petals}<circle cx="${x}" cy="${y}" r="${(r * 0.34).toFixed(1)}" fill="#f6c945" stroke="#8a520a" stroke-width="0.6"/>`;
+    }
+    if (kind === 'allium') {
+      let spikes = '';
+      for (let i = 0; i < 7; i++) {
+        const a = (i * Math.PI * 2) / 7 - 0.3;
+        const x1 = cx + Math.cos(a) * r * 1.05, y1 = cy + Math.sin(a) * r * 1.05;
+        spikes += `<line x1="${x}" y1="${y}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="${esc(c)}" stroke-width="${Math.max(1.2, r * 0.24).toFixed(1)}" stroke-linecap="round"/>`;
+      }
+      return `${halo}${spikes}<circle cx="${x}" cy="${y}" r="${(r * 0.28).toFixed(1)}" fill="#f3f8ef" stroke="#2c4a35" stroke-width="0.6"/>`;
+    }
+    if (kind === 'root') {
+      let fronds = '';
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3 + 0.2;
+        const x1 = cx + Math.cos(a) * r * 1.02, y1 = cy + Math.sin(a) * r * 1.02;
+        const mx = cx + Math.cos(a) * r * 0.56, my = cy + Math.sin(a) * r * 0.56;
+        const nx = -Math.sin(a) * r * 0.28, ny = Math.cos(a) * r * 0.28;
+        fronds += `<path d="M${x} ${y}L${x1.toFixed(1)} ${y1.toFixed(1)}M${(mx - nx).toFixed(1)} ${(my - ny).toFixed(1)}L${(mx + nx).toFixed(1)} ${(my + ny).toFixed(1)}" stroke="#79b860" stroke-width="1.15" stroke-linecap="round"/>`;
+      }
+      return `${halo}${fronds}<circle cx="${x}" cy="${y}" r="${(r * 0.34).toFixed(1)}" fill="${esc(c)}" stroke="#ffffff" stroke-width="0.6"/>`;
+    }
+    if (kind === 'beet') {
+      let leaves = '';
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        const lx = cx + Math.cos(a) * r * 0.62, ly = cy + Math.sin(a) * r * 0.62;
+        leaves += `<ellipse cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" rx="${(r * 0.44).toFixed(1)}" ry="${(r * 0.28).toFixed(1)}" transform="rotate(${Math.round((a * 180) / Math.PI)} ${lx.toFixed(1)} ${ly.toFixed(1)})" fill="#5b9c54" stroke="#234828" stroke-width="0.5"/>`;
+      }
+      return `${halo}${leaves}<circle cx="${x}" cy="${y}" r="${(r * 0.36).toFixed(1)}" fill="${esc(c)}" stroke="#ffffff" stroke-width="0.7"/>`;
+    }
+    if (kind === 'brassica') {
+      let cups = '';
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5 - 0.5;
+        const lx = cx + Math.cos(a) * r * 0.52, ly = cy + Math.sin(a) * r * 0.52;
+        const vx = cx + Math.cos(a) * r * 0.85, vy = cy + Math.sin(a) * r * 0.85;
+        cups += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="${(r * 0.52).toFixed(1)}" fill="${esc(c)}" stroke="rgba(255,255,255,0.42)" stroke-width="0.6"/><line x1="${x}" y1="${y}" x2="${vx.toFixed(1)}" y2="${vy.toFixed(1)}" stroke="rgba(244,250,242,0.78)" stroke-width="0.85" stroke-linecap="round"/>`;
+      }
+      return `${halo}${cups}<circle cx="${x}" cy="${y}" r="${(r * 0.28).toFixed(1)}" fill="#e3f1df"/>`;
+    }
+    if (kind === 'legume') {
+      let trif = '';
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3 - Math.PI / 2;
+        const lx = cx + Math.cos(a) * r * 0.56, ly = cy + Math.sin(a) * r * 0.56;
+        trif += `<ellipse cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" rx="${(r * 0.48).toFixed(1)}" ry="${(r * 0.32).toFixed(1)}" transform="rotate(${Math.round((a * 180) / Math.PI)} ${lx.toFixed(1)} ${ly.toFixed(1)})" fill="${esc(c)}" stroke="rgba(19,36,28,0.45)" stroke-width="0.5"/>`;
+      }
+      return `${halo}${trif}<path d="M${(cx - r * 0.45).toFixed(1)} ${(cy + r * 0.35).toFixed(1)}Q${x} ${(cy + r * 0.82).toFixed(1)} ${(cx + r * 0.55).toFixed(1)} ${(cy + r * 0.25).toFixed(1)}" fill="none" stroke="#d8f5bc" stroke-width="1.5" stroke-linecap="round"/>`;
+    }
+    if (kind === 'nightshade' || kind === 'berry') {
+      const fCol = kind === 'berry' ? '#9e2a5c' : '#e64d2e';
+      return `${halo}<circle cx="${x}" cy="${y}" r="${rr}" fill="#4a7b4a" stroke="#254428" stroke-width="0.6"/><circle cx="${(cx - r * 0.38).toFixed(1)}" cy="${(cy - r * 0.22).toFixed(1)}" r="${(r * 0.28).toFixed(1)}" fill="${fCol}" stroke="#ffffff" stroke-width="0.5"/><circle cx="${(cx + r * 0.36).toFixed(1)}" cy="${(cy + r * 0.14).toFixed(1)}" r="${(r * 0.26).toFixed(1)}" fill="${fCol}" stroke="#ffffff" stroke-width="0.5"/><circle cx="${(cx - r * 0.05).toFixed(1)}" cy="${(cy + r * 0.42).toFixed(1)}" r="${(r * 0.22).toFixed(1)}" fill="${esc(c)}"/>`;
+    }
+    if (kind === 'cucurbit') {
+      return `${halo}<polygon points="${x},${(cy - r).toFixed(1)} ${(cx + r * 0.92).toFixed(1)},${(cy - r * 0.22).toFixed(1)} ${(cx + r * 0.58).toFixed(1)},${(cy + r * 0.88).toFixed(1)} ${(cx - r * 0.58).toFixed(1)},${(cy + r * 0.88).toFixed(1)} ${(cx - r * 0.92).toFixed(1)},${(cy - r * 0.22).toFixed(1)}" fill="${esc(c)}" stroke="#1f4226" stroke-width="0.7"/><circle cx="${x}" cy="${y}" r="${(r * 0.24).toFixed(1)}" fill="#f2d45c"/>`;
+    }
+    if (kind === 'herb') {
+      return `${halo}<ellipse cx="${(cx - r * 0.42).toFixed(1)}" cy="${(cy - r * 0.32).toFixed(1)}" rx="${(r * 0.42).toFixed(1)}" ry="${(r * 0.28).toFixed(1)}" transform="rotate(-30 ${(cx - r * 0.42).toFixed(1)} ${(cy - r * 0.32).toFixed(1)})" fill="${esc(c)}" stroke="#ffffff" stroke-width="0.5"/><ellipse cx="${(cx + r * 0.42).toFixed(1)}" cy="${(cy - r * 0.32).toFixed(1)}" rx="${(r * 0.42).toFixed(1)}" ry="${(r * 0.28).toFixed(1)}" transform="rotate(30 ${(cx + r * 0.42).toFixed(1)} ${(cy - r * 0.32).toFixed(1)})" fill="${esc(c)}" stroke="#ffffff" stroke-width="0.5"/><ellipse cx="${(cx - r * 0.38).toFixed(1)}" cy="${(cy + r * 0.36).toFixed(1)}" rx="${(r * 0.42).toFixed(1)}" ry="${(r * 0.28).toFixed(1)}" transform="rotate(30 ${(cx - r * 0.38).toFixed(1)} ${(cy + r * 0.36).toFixed(1)})" fill="${esc(c)}" stroke="#ffffff" stroke-width="0.5"/><ellipse cx="${(cx + r * 0.38).toFixed(1)}" cy="${(cy + r * 0.36).toFixed(1)}" rx="${(r * 0.42).toFixed(1)}" ry="${(r * 0.28).toFixed(1)}" transform="rotate(-30 ${(cx + r * 0.38).toFixed(1)} ${(cy + r * 0.36).toFixed(1)})" fill="${esc(c)}" stroke="#ffffff" stroke-width="0.5"/>`;
+    }
+    // Layered lettuce / greens rosette
+    let outer = '';
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const lx = cx + Math.cos(a) * r * 0.54, ly = cy + Math.sin(a) * r * 0.54;
+      outer += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="${(r * 0.46).toFixed(1)}" fill="${esc(c)}" stroke="rgba(19,36,28,0.28)" stroke-width="0.5"/>`;
+    }
+    return `${halo}${outer}<circle cx="${x}" cy="${y}" r="${(r * 0.44).toFixed(1)}" fill="#e9f5d8" fill-opacity="0.72"/><circle cx="${x}" cy="${y}" r="${(r * 0.20).toFixed(1)}" fill="#ffffff" fill-opacity="0.88"/>`;
+  }
+
+  function renderCanopy(gardens, over, hot, W, Hh, ox, oy) {
+    const focusG = pickFocusedGarden(gardens, over, canopyHover, canopyGardenId, W, Hh, true);
+    const activeCrop = canopyHotCrop || (libSpot && libSpot.crop) || null;
+    let svg = '';
+
+    // 1. Render procedural botanical canopies directly inside every visible planted bed!
+    for (const G of gardens.values()) {
+      if (G.box.r < 0 || G.box.l > W || G.box.b < 0 || G.box.t > Hh) continue;
+      for (const b of G.beds) {
+        if (b.cells || b.box.w < 9 || b.box.h < 12) continue;
+        for (const f of b.fills) {
+          const fw = f.box.w, fh = f.box.h;
+          if (fw < 8 || fh < 10) continue;
+          const dim = activeCrop && f.crop !== activeCrop;
+          svg += `<rect x="${(f.box.l + 0.5).toFixed(1)}" y="${(f.box.t + 0.5).toFixed(1)}" width="${Math.max(1, fw - 1).toFixed(1)}" height="${Math.max(1, fh - 1).toFixed(1)}" rx="2" fill="#3a3228" fill-opacity="${dim ? '0.28' : '0.82'}"/>`;
+          const kind = botanicalKind(f.crop, f.groupId);
+          const growRatio = 0.58 + 0.42 * (Math.max(15, f.stagePct || 68) / 100);
+          const minor = Math.min(fw, fh), major = Math.max(fw, fh);
+          const cols = minor >= 26 ? 2 : 1;
+          const cellSpan = minor / cols;
+          const baseR = Math.max(3.2, Math.min(8.2, cellSpan * 0.44 * growRatio));
+          const step = Math.max(baseR * 2.05, Math.min(18, cellSpan * 1.05));
+          const count = Math.max(1, Math.min(28, Math.floor((major - 4) / step)));
+          const padMaj = (major - (count - 1) * step) / 2;
+          let plants = '';
+          for (let i = 0; i < count; i++) {
+            for (let c = 0; c < cols; c++) {
+              const stag = cols === 2 && c === 1 ? step * 0.35 : 0;
+              const majPos = padMaj + i * step + stag;
+              if (majPos > major - baseR * 0.7) continue;
+              const minPos = (c + 0.5) * cellSpan;
+              const px = b.up ? f.box.l + minPos : f.box.l + majPos;
+              const py = b.up ? f.box.t + majPos : f.box.t + minPos;
+              plants += botanicalGlyph(kind, px, py, baseR, f.fill, f.stagePick);
+            }
+          }
+          svg += `<g opacity="${dim ? '0.20' : '1'}">${plants}</g>`;
+          if (activeCrop && f.crop === activeCrop) {
+            svg += `<rect class="co-hot-ring" x="${(f.box.l - 1).toFixed(1)}" y="${(f.box.t - 1).toFixed(1)}" width="${(f.box.w + 2).toFixed(1)}" height="${(f.box.h + 2).toFixed(1)}" rx="2"/>`;
+          }
+        }
+      }
+    }
+
+    // 2. Compact floating Visual Botanical Key Ribbon above the focused garden
+    if (focusG) {
+      canopyGardenId = String(focusG.g.id);
+      const byCrop = new Map();
+      for (const b of focusG.beds) {
+        for (const f of b.fills) {
+          if (!byCrop.has(f.crop)) byCrop.set(f.crop, { crop: f.crop, fill: f.fill, kind: botanicalKind(f.crop, f.groupId), beds: new Set() });
+          byCrop.get(f.crop).beds.add(b.id);
+        }
+      }
+      const items = [...byCrop.values()].sort((a, b) => b.beds.size - a.beds.size || a.crop.localeCompare(b.crop));
+      const keyStr = `${canopyGardenId}|${items.map(x => x.crop + x.beds.size).join(',')}`;
+      if (keyStr !== lastCanopyKey) {
+        lastCanopyKey = keyStr;
+        canopyKeyEl.innerHTML = items.map(it => `<button type="button" class="co-ck-item" data-ck-crop="${esc(it.crop)}"><svg class="co-ck-glyph" viewBox="0 0 20 20" aria-hidden="true">${botanicalGlyph(it.kind, 10, 10, 7.2, it.fill, false)}</svg><span>${esc(it.crop)}</span>${it.beds.size > 1 ? `<small>×${it.beds.size}</small>` : ''}</button>`).join('');
+      }
+      for (const btn of canopyKeyEl.querySelectorAll('.co-ck-item')) {
+        btn.classList.toggle('hot', !!activeCrop && btn.dataset.ckCrop === activeCrop);
+      }
+      canopyKeyEl.hidden = !items.length;
+      if (items.length) {
+        const kw = canopyKeyEl.offsetWidth || 380;
+        const swRect = switcher && !switcher.hidden ? switcher.getBoundingClientRect() : null;
+        const M = map.getBoundingClientRect();
+        const ky = Math.max(54, Math.min(Hh - 120, focusG.box.t - 44));
+        const minL = swRect && ky < (swRect.bottom - M.top + 8) ? (swRect.right - M.left + 12) : 12;
+        const kx = Math.max(minL, Math.min(W - kw - 12, focusG.box.cx - kw / 2));
+        canopyKeyEl.style.left = (ox + kx).toFixed(1) + 'px';
+        canopyKeyEl.style.top = (oy + ky).toFixed(1) + 'px';
+      }
+    } else {
+      canopyKeyEl.hidden = true;
+      lastCanopyKey = '';
+    }
+
+    // 3. Frosted Botanical Field-Guide Specimen Card beside hovered bed
+    if (hot && hot.b && !hot.b.cells) {
+      const b = hot.b, G = gardens.get(b.garden);
+      const segs = bedSegments(b).filter(x => !x.empty);
+      const rowsHtml = segs.length
+        ? segs.map((seg, idx) => {
+          const url = thumbUrl(seg.cropId, seg.varietyId);
+          const init = (seg.crop || '?').trim().slice(0, 1).toUpperCase();
+          const dark = lum(seg.fill) > 0.21;
+          const pic = url
+            ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(seg.fill || '#5b7f64')}" data-dark="${dark ? '1' : '0'}">`
+            : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(seg.fill || '#5b7f64')}">${esc(init)}</span>`;
+          const half = segs.length > 1 ? (idx === 0 ? (b.up ? 'North · ' : 'West · ') : (b.up ? 'South · ' : 'East · ')) : '';
+          const pct = Math.max(8, seg.stagePct || 50);
+          return `<div class="co-cl-row"><span class="co-cl-pic">${pic}</span><div class="co-cl-meta"><div class="co-cl-top"><b>${esc(seg.crop)}</b><span class="${seg.stagePick ? 'pick' : ''}">${esc(seg.stage || 'Growing')}</span></div><span class="co-cl-var">${esc(half + (seg.variety || 'Standard'))}</span><span class="co-cl-bar"><i style="width:${pct}%;background:${esc(seg.fill || '#5b7f64')}"></i></span></div></div>`;
+        }).join('')
+        : `<div class="co-cl-var">${b.resting ? 'In bed turnover / rest' : 'Open ground — ready to plant'}</div>`;
+      canopyLensEl.innerHTML = `<div class="co-cl-head"><b>Bed ${esc(b.n)}</b><small>${esc(G ? G.name : '')}</small></div>${rowsHtml}`;
+      canopyLensEl.hidden = false;
+      const lw = 244, lh = canopyLensEl.offsetHeight || 120;
+      const rightX = b.box.r + 14, leftX = b.box.l - lw - 14;
+      const lx = rightX + lw < W - 12 ? rightX : Math.max(12, leftX);
+      const ly = Math.max(96, Math.min(Hh - lh - 74, (pointer ? pointer.y : b.box.cy) - lh / 2));
+      canopyLensEl.style.left = (ox + lx).toFixed(1) + 'px';
+      canopyLensEl.style.top = (oy + ly).toFixed(1) + 'px';
+      svg += `<rect class="co-hot-ring" x="${(b.box.l - 1.5).toFixed(1)}" y="${(b.box.t - 1.5).toFixed(1)}" width="${(b.box.w + 3).toFixed(1)}" height="${(b.box.h + 3).toFixed(1)}" rx="3"/>`;
+    } else {
+      canopyLensEl.hidden = true;
+    }
+
+    return { svg, focusedGardenId: focusG ? focusG.g.id : null, hasLens: !canopyLensEl.hidden };
+  }
+
+  // ── IDEA 24 (APEX): Agronomic Field-Action Triage Map ("Only Label What Needs Your Hands") ──
+  function renderSignal(beds, hot, obstacles, W, Hh) {
+    const visible = beds.filter(b => !b.cells && b.box.r >= 0 && b.box.l <= W && b.box.b >= 0 && b.box.t <= Hh);
+    const items = [];
+    const counts = { pick: 0, soon: 0, open: 0, grow: 0 };
+
+    for (const b of visible) {
+      if (!b.fills.length) {
+        counts.open++;
+        items.push({ kind: 'open', b, f: null, tag: b.resting ? 'REST' : 'OPEN', txt: `Bed ${b.n}`, x: b.box.cx, y: b.box.cy, plantingId: '' });
+        continue;
+      }
+      // Also flag a meaningfully empty half on a split bed as an open slot
+      const segs = bedSegments(b);
+      if (segs.some(s => s.empty && s.frac >= 0.35)) {
+        const emptyHalf = segs.find(s => s.empty && s.frac >= 0.35);
+        counts.open++;
+        const isFirst = segs[0] === emptyHalf;
+        items.push({ kind: 'open', b, f: null, tag: 'OPEN', txt: `Bed ${b.n} ${b.up ? (isFirst ? 'N' : 'S') : (isFirst ? 'W' : 'E')}`, x: b.box.cx, y: b.up ? (isFirst ? b.box.t + b.box.h * 0.25 : b.box.t + b.box.h * 0.75) : b.box.cy, plantingId: '' });
+      }
+      for (const f of b.fills) {
+        if (f.stagePick) {
+          counts.pick++;
+          items.push({ kind: 'pick', b, f, tag: 'PICK', txt: `${f.crop}${f.toLast > 0 ? ` · ${f.toLast}d` : ''}`, x: f.box.cx, y: f.box.cy, plantingId: f.plantingId });
+        } else if (f.toFirst > 0 && f.toFirst <= 21) {
+          counts.soon++;
+          items.push({ kind: 'soon', b, f, tag: `${f.toFirst}d`, txt: f.crop, x: f.box.cx, y: f.box.cy, plantingId: f.plantingId });
+        } else {
+          counts.grow++;
+        }
+      }
+    }
+
+    const barKey = `${sigFilter}|${counts.pick}|${counts.soon}|${counts.open}|${counts.grow}`;
+    if (barKey !== lastSigBarKey) {
+      lastSigBarKey = barKey;
+      const totAction = counts.pick + counts.soon + counts.open;
+      const defs = [
+        ['all', 'All Signals', totAction, ''],
+        ['pick', 'Pick Now', counts.pick, 'pick'],
+        ['soon', 'Soon ≤21d', counts.soon, 'soon'],
+        ['open', 'Open', counts.open, 'open']
+      ];
+      sigBarEl.innerHTML = defs.map(([k, lbl, n, dot]) => `<button type="button" class="co-sig-btn" data-sig-filter="${k}" aria-pressed="${sigFilter === k}">${dot ? `<i class="co-sig-dot ${dot}"></i>` : ''}<span>${esc(lbl)}</span><small>${n}</small></button>`).join('');
+    }
+    sigBarEl.hidden = false;
+
+    const shown = items.filter(it => sigFilter === 'all' ? (it.kind === 'pick' || it.kind === 'soon' || it.kind === 'open') : it.kind === sigFilter);
+    const activeBoxes = shown.map(it => it.f ? it.f.box : it.b.box);
+    const hotId = hot && hot.b ? hot.b.id : null;
+
+    // Soft dimming mask silencing quietly growing beds so ONLY actionable beds leap off the aerial map!
+    let svg = '';
+    if (activeBoxes.length) {
+      const cutouts = activeBoxes.map(bx => `<rect x="${(bx.l - 2).toFixed(1)}" y="${(bx.t - 2).toFixed(1)}" width="${(bx.w + 4).toFixed(1)}" height="${(bx.h + 4).toFixed(1)}" rx="3" fill="#000000"/>`).join('');
+      svg += `<defs><mask id="coSigMask"><rect x="0" y="0" width="${W}" height="${Hh}" fill="#ffffff"/>${cutouts}</mask></defs><rect x="0" y="0" width="${W}" height="${Hh}" fill="rgba(22, 36, 29, 0.50)" mask="url(#coSigMask)"/>`;
+    }
+
+    // Highlight rings on actionable beds
+    const badgeColor = { pick: '#c84010', soon: '#c57a17', open: '#5a7267' };
+    for (const it of shown) {
+      const bx = it.f ? it.f.box : it.b.box;
+      svg += `<rect x="${(bx.l - 1).toFixed(1)}" y="${(bx.t - 1).toFixed(1)}" width="${(bx.w + 2).toFixed(1)}" height="${(bx.h + 2).toFixed(1)}" rx="3" fill="none" stroke="${badgeColor[it.kind]}" stroke-width="${it.kind === 'pick' ? 2.2 : 1.6}"${it.kind === 'open' ? ' stroke-dasharray="4 2"' : ''}/>`;
+    }
+
+    // Smart collision-free horizontal pill placement (priority: Pick Now -> Soon -> Open, sorted cleanly top-to-bottom)
+    const prio = { pick: 0, soon: 1, open: 2 };
+    const sorted = [...shown].sort((a, b) => prio[a.kind] - prio[b.kind] || a.y - b.y || a.x - b.x);
+    const placed = [];
+    const pillH = 20;
+    const allObs = [...obstacles];
+    const barRect = sigBarEl.getBoundingClientRect(), M = map.getBoundingClientRect();
+    if (barRect.width > 0) allObs.push({ l: barRect.left - M.left, t: barRect.top - M.top, r: barRect.right - M.left, b: barRect.bottom - M.top });
+
+    let leaderSvg = '', pillSvg = '';
+    for (const it of sorted) {
+      if (placed.length >= 26) break;
+      const tagW = Math.max(30, width(it.tag, 'co-flag-text') + 10);
+      const txtW = width(it.txt, 'co-pill-text');
+      const pw = Math.ceil(tagW + txtW + 12);
+      const col = badgeColor[it.kind];
+      const offsets = [[0, 0], [0, -24], [0, 24], [0, -48], [0, 48], [pw * 0.45, -24], [-pw * 0.45, 24], [0, -72], [0, 72]];
+      let chosen = null;
+      for (const [dx, dy] of offsets) {
+        const px = Math.max(8, Math.min(W - pw - 8, it.x - pw / 2 + dx));
+        const py = Math.max(54, Math.min(Hh - pillH - 72, it.y - pillH / 2 + dy));
+        const box = { l: px, t: py, r: px + pw, b: py + pillH };
+        if (allObs.some(o => hit(box, o, 4))) continue;
+        if (placed.some(p => hit(box, p, 4))) continue;
+        chosen = box;
+        break;
+      }
+      if (!chosen) continue;
+      placed.push(chosen);
+      const cx = chosen.l + pw / 2, cy = chosen.t + pillH / 2;
+      if (Math.hypot(cx - it.x, cy - it.y) > 14) {
+        leaderSvg += `<line x1="${it.x.toFixed(1)}" y1="${it.y.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${col}" stroke-width="1.25" stroke-opacity="0.72"/><circle cx="${it.x.toFixed(1)}" cy="${it.y.toFixed(1)}" r="3" fill="${col}" stroke="#ffffff" stroke-width="1"/>`;
+      }
+      pillSvg += `<g class="co-sig-pill ${it.kind}${it.b.id === hotId ? ' hot' : ''}" data-sig-bed="${esc(it.b.id)}" data-sig-planting="${esc(it.plantingId)}"><rect class="co-sig-pill-bg" x="${chosen.l.toFixed(1)}" y="${chosen.t.toFixed(1)}" width="${pw}" height="${pillH}" rx="10"/><rect x="${(chosen.l + 2).toFixed(1)}" y="${(chosen.t + 2).toFixed(1)}" width="${tagW}" height="${pillH - 4}" rx="8" fill="${col}"/><text class="co-sig-tag" x="${(chosen.l + 2 + tagW / 2).toFixed(1)}" y="${cy.toFixed(1)}">${esc(it.tag)}</text><text class="co-sig-txt" x="${(chosen.l + tagW + 7).toFixed(1)}" y="${cy.toFixed(1)}">${esc(it.txt)}</text></g>`;
+    }
+
+    return svg + leaderSvg + pillSvg;
+  }
+
+  // ── IDEA 25 (APEX): Live Draggable Split-Time Curtain (Today ↔ +45d/+60d/+90d right on the aerial map!) ──
+  function futureBedSegments(b, futDate, eng) {
+    const st = eng.bedStatus ? eng.bedStatus(b.bed, futDate) : null;
+    if (!st) return { resting: false, segs: [] };
+    const cap = st.cap || b.bed.lengthFt || 1;
+    const here = [...(st.crops || [])].sort((a, c) => a.field - c.field || String(a.planting.id).localeCompare(String(c.planting.id)));
+    const segs = [];
+    let used = 0;
+    for (const r of here) {
+      const fp = eng.footprint ? (eng.footprint(r.planting, r) || { a0: used, a1: Math.min(cap, used + (r.len || cap)), x0: 0, x1: 1 }) : { a0: 0, a1: cap, x0: 0, x1: 1 };
+      used = fp.a1;
+      const topFrac = Math.max(0, Math.min(1, 1 - Math.min(cap, fp.a1) / cap));
+      const botFrac = Math.max(topFrac + 0.04, Math.min(1, 1 - Math.max(0, fp.a0) / cap));
+      const baseCol = eng.cropColor(r.c);
+      const ripe = eng.pickingOn ? eng.pickingOn(r.planting, r, futDate) : false;
+      const stage = stageOf(r, futDate);
+      segs.push({
+        topFrac, botFrac, x0: fp.x0 || 0, x1: fp.x1 || 1,
+        crop: r.c.name, cropId: String(r.planting.cropId || r.c.id || ''),
+        variety: r.c.vname || '', varietyId: String(r.planting.varietyId || ''),
+        plantingId: String(r.planting.id),
+        fill: baseCol, ripe, stage: stage.stage, stagePick: ripe || stage.stagePick
+      });
+    }
+    return { resting: !!st.resting, segs };
+  }
+
+  function renderChrono(G, W, Hh, ox, oy) {
+    if (!G || G.beds.some(b => b.cells)) {
+      chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true;
+      lastChronoKey = '';
+      return '';
+    }
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+    if (!ordered.length) { chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; return ''; }
+
+    chronoGardenId = String(G.g.id);
+    const eng = App.state.engine;
+    const curDay = App.state.date instanceof Date ? App.state.date : new Date();
+    const futDay = new Date(curDay.getTime() + chronoDays * 86400000);
+    const fmt = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const todayStr = fmt(curDay), futStr = fmt(futDay);
+
+    const frac = Math.max(0.04, Math.min(0.96, chronoFrac));
+    const bladeX = G.box.l + frac * G.box.w;
+
+    // Compute exact future state for every bed in this garden
+    const states = ordered.map(b => {
+      const fut = futureBedSegments(b, futDay, eng);
+      const nowSig = b.fills.map(f => `${f.crop}:${f.plantingId}`).join('|') || (b.resting ? 'REST' : 'OPEN');
+      const futSig = fut.segs.map(f => `${f.crop}:${f.plantingId}`).join('|') || (fut.resting ? 'REST' : 'OPEN');
+      return { b, fut, changed: nowSig !== futSig };
+    });
+    const changedCount = states.filter(x => x.changed).length;
+
+    // Find the bed closest to the vertical time blade
+    let activeIdx = 0, bestD = Infinity;
+    states.forEach((st, i) => {
+      const d = Math.abs(st.b.box.cx - bladeX);
+      if (d < bestD) { bestD = d; activeIdx = i; }
+    });
+    const curSt = states[activeIdx];
+
+    // 1. Top floating time-offset control bar above the garden
+    const topKey = `${chronoGardenId}|${chronoDays}|${todayStr}|${changedCount}`;
+    if (topKey !== lastChronoKey.split('#')[0]) {
+      const offs = [30, 45, 60, 90].map(d => `<button type="button" class="co-ch-off" data-ch-days="${d}" aria-pressed="${chronoDays === d}">+${d}d</button>`).join('');
+      chronoTopEl.innerHTML = `<span class="co-ch-side">◀ Today · ${esc(todayStr)}</span><div class="co-ch-offs">${offs}</div><span class="co-ch-side fut">${esc(futStr)} (+${chronoDays}d) ▶ · ${changedCount}/${ordered.length} change</span>`;
+    }
+    chronoTopEl.hidden = false;
+    const tw = chronoTopEl.offsetWidth || 430;
+    const swRect = switcher && !switcher.hidden ? switcher.getBoundingClientRect() : null;
+    const M = map.getBoundingClientRect();
+    const ty = Math.max(54, Math.min(Hh - 160, G.box.t - 44));
+    const minL = swRect && ty < (swRect.bottom - M.top + 8) ? (swRect.right - M.left + 12) : 12;
+    const tx = Math.max(minL, Math.min(W - tw - 12, G.box.cx - tw / 2));
+    chronoTopEl.style.left = (ox + tx).toFixed(1) + 'px';
+    chronoTopEl.style.top = (oy + ty).toFixed(1) + 'px';
+
+    // 2. Draggable brushed-coral scrub handle sitting directly on the vertical blade
+    chronoHandleEl.textContent = '‹ ›';
+    chronoHandleEl.hidden = false;
+    chronoHandleEl.style.left = (ox + bladeX).toFixed(1) + 'px';
+    chronoHandleEl.style.top = (oy + G.box.cy).toFixed(1) + 'px';
+
+    // 3. Bottom handoff telemetry HUD for the exact bed currently sliced by the blade
+    const hudKey = `${topKey}#${curSt.b.id}`;
+    if (hudKey !== lastChronoKey) {
+      lastChronoKey = hudKey;
+      const cardHtml = (label, segs, resting, isFut) => {
+        if (!segs.length) {
+          return `<button type="button" class="co-ch-card${isFut ? ' fut' : ''}" data-ch-bed="${esc(curSt.b.id)}"><span class="co-ch-info"><small>${esc(label)}</small><b>${resting ? 'Turnover / Rest' : 'Open ground'}</b><span>${resting ? 'Bed resetting between crops' : 'Ready to plant'}</span></span></button>`;
+        }
+        const first = segs[0];
+        const url = thumbUrl(first.cropId, first.varietyId);
+        const init = (first.crop || '?').trim().slice(0, 1).toUpperCase();
+        const dark = lum(first.fill) > 0.21;
+        const pic = url
+          ? `<img src="${esc(url)}" alt="" draggable="false" referrerpolicy="no-referrer" data-init="${esc(init)}" data-fill="${esc(first.fill || '#5b7f64')}" data-dark="${dark ? '1' : '0'}">`
+          : `<span class="co-med-init${dark ? ' dark' : ''}" style="background:${esc(first.fill || '#5b7f64')}">${esc(init)}</span>`;
+        const crops = [...new Set(segs.map(s => s.crop))].join(' + ');
+        const vars = segs.map(s => s.variety).filter(Boolean);
+        const sub = [vars.length ? vars.slice(0, 2).join(' / ') : '', first.stage || ''].filter(Boolean).join(' · ') || 'In ground';
+        return `<button type="button" class="co-ch-card${isFut ? ' fut' : ''}" data-ch-planting="${esc(first.plantingId)}" data-ch-bed="${esc(curSt.b.id)}"><span class="co-wk-thumb">${pic}</span><span class="co-ch-info"><small>${esc(label)}</small><b>${esc(crops)}</b><span>${esc(sub)}</span></span></button>`;
+      };
+      const jumps = states.map((st, idx) => `<button type="button" class="co-ch-jbtn${st.changed ? ' chg' : ''}${idx === activeIdx ? ' now' : ''}" data-ch-jump="${idx}" title="Jump curtain to Bed ${esc(st.b.n)}">${esc(st.b.n)}</button>`).join('');
+      chronoHudEl.innerHTML = `<div class="co-ch-bed"><b>Bed ${esc(curSt.b.n)}</b><small>${esc(G.name)} · ${curSt.changed ? 'Changes' : 'Continues'}</small></div>${cardHtml(`Today · ${todayStr}`, curSt.b.fills, curSt.b.resting, false)}<span class="co-ch-arrow">→</span>${cardHtml(`Future · ${futStr} (+${chronoDays}d)`, curSt.fut.segs, curSt.fut.resting, true)}<div class="co-ch-jumps">${jumps}</div>`;
+    }
+    chronoHudEl.hidden = false;
+
+    // 4. SVG right-side future overlay clipped cleanly at bladeX + luminous time blade!
+    let futSvg = `<rect x="${G.box.l.toFixed(1)}" y="${G.box.t.toFixed(1)}" width="${G.box.w.toFixed(1)}" height="${G.box.h.toFixed(1)}" rx="6" fill="#e9ece8" stroke="#6f7a73" stroke-width="1.2"/>`;
+    for (const { b, fut } of states) {
+      const bx = b.box;
+      if (!fut.segs.length && fut.resting) {
+        futSvg += `<rect x="${bx.l.toFixed(1)}" y="${bx.t.toFixed(1)}" width="${bx.w.toFixed(1)}" height="${bx.h.toFixed(1)}" rx="2" fill="url(#coChHatch)" stroke="#6c7871" stroke-width="0.9"/>`;
+      } else {
+        futSvg += `<rect x="${bx.l.toFixed(1)}" y="${bx.t.toFixed(1)}" width="${bx.w.toFixed(1)}" height="${bx.h.toFixed(1)}" rx="2" fill="#ffffff" stroke="#6c7871" stroke-width="0.9"/>`;
+      }
+      for (const seg of fut.segs) {
+        const sy = bx.t + seg.topFrac * bx.h, sh = Math.max(2, (seg.botFrac - seg.topFrac) * bx.h);
+        const sx = bx.l + seg.x0 * bx.w, sw = Math.max(2, (seg.x1 - seg.x0) * bx.w);
+        futSvg += `<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sw.toFixed(1)}" height="${sh.toFixed(1)}" fill="${esc(seg.fill)}" fill-opacity="${seg.ripe ? '1' : '0.82'}" stroke="rgba(19,36,28,0.28)" stroke-width="0.6"/>`;
+        if (seg.ripe && sw >= 10 && sh >= 18) {
+          futSvg += `<circle cx="${(sx + sw / 2).toFixed(1)}" cy="${(sy + sh / 2).toFixed(1)}" r="3.2" fill="#f7d154" stroke="#13241c" stroke-width="0.8"/>`;
+        }
+      }
+      futSvg += `<text class="co-bednum" x="${bx.cx.toFixed(1)}" y="${(bx.t - 5).toFixed(1)}">${esc(b.n)}</text>`;
+    }
+    const clipW = Math.max(0, G.box.r - bladeX + 8);
+    const defs = `<defs><clipPath id="coChronoClip"><rect x="${bladeX.toFixed(1)}" y="${(G.box.t - 6).toFixed(1)}" width="${clipW.toFixed(1)}" height="${(G.box.h + 12).toFixed(1)}"/></clipPath><pattern id="coChHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f4f6f4"/><line x1="0" y1="0" x2="0" y2="8" stroke="#9ea8a2" stroke-width="2.5"/></pattern></defs>`;
+    const blade = `<line x1="${bladeX.toFixed(1)}" y1="${(G.box.t - 10).toFixed(1)}" x2="${bladeX.toFixed(1)}" y2="${(G.box.b + 10).toFixed(1)}" stroke="#ffffff" stroke-width="5" stroke-opacity="0.85"/><line x1="${bladeX.toFixed(1)}" y1="${(G.box.t - 10).toFixed(1)}" x2="${bladeX.toFixed(1)}" y2="${(G.box.b + 10).toFixed(1)}" stroke="#c84010" stroke-width="2.2"/>`;
+    const activeRing = `<rect class="co-hot-ring" x="${(curSt.b.box.l - 1.5).toFixed(1)}" y="${(curSt.b.box.t - 1.5).toFixed(1)}" width="${(curSt.b.box.w + 3).toFixed(1)}" height="${(curSt.b.box.h + 3).toFixed(1)}" rx="3"/>`;
+    return `${defs}<g clip-path="url(#coChronoClip)">${futSvg}</g>${activeRing}${blade}`;
+  }
+
+  // ── IDEA 26 (APEX): Exploded 2.5D Translucent Botanical Glass Layers (Prism) ──
+  function renderPrism(G, hot, W, Hh) {
+    if (!G || G.beds.some(b => b.cells)) {
+      prismEl.hidden = true;
+      lastPrismKey = '';
+      return '';
+    }
+    const plain = G.beds.filter(b => !b.cells);
+    const up = plain.filter(b => b.up).length >= plain.length / 2;
+    const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+    if (!ordered.length) { prismEl.hidden = true; return ''; }
+
+    if (prismGardenId !== String(G.g.id)) {
+      prismGardenId = String(G.g.id);
+      prismSoloGroup = null;
+      prismHotGroup = null;
+    }
+
+    // Group active plantings by agronomic colorGroup, keeping 3–4 crisp sparse glass strata
+    const rawMap = new Map();
+    for (const b of ordered) {
+      for (const f of b.fills) {
+        const gid = f.groupId || 'other';
+        if (!rawMap.has(gid)) rawMap.set(gid, { id: gid, name: f.groupName || 'Other crops', color: f.groupColor || f.fill || '#5b7f64', beds: new Map(), fills: [] });
+        const grp = rawMap.get(gid);
+        grp.beds.set(b.id, b);
+        grp.fills.push({ b, f });
+      }
+    }
+    const sortedGroups = [...rawMap.values()].sort((a, b) => b.beds.size - a.beds.size || a.name.localeCompare(b.name));
+    if (!sortedGroups.length) { prismEl.hidden = true; return ''; }
+
+    const layers = [];
+    if (sortedGroups.length <= 4) {
+      for (const g of sortedGroups) layers.push({ id: g.id, name: g.name, color: g.color, memberIds: new Set([g.id]), beds: g.beds, fills: g.fills });
+    } else {
+      for (const g of sortedGroups.slice(0, 3)) layers.push({ id: g.id, name: g.name, color: g.color, memberIds: new Set([g.id]), beds: g.beds, fills: g.fills });
+      const rest = sortedGroups.slice(3);
+      const merged = { id: 'mixed', name: rest.slice(0, 3).map(x => x.name.split(' ')[0]).join(' · '), color: rest[0].color, memberIds: new Set(rest.map(x => x.id)), beds: new Map(), fills: [] };
+      for (const r of rest) {
+        for (const [bid, b] of r.beds) merged.beds.set(bid, b);
+        merged.fills.push(...r.fills);
+      }
+      layers.push(merged);
+    }
+
+    // SOLO ON MAP MODE: project ONLY the selected crop-group stratum directly onto the real aerial photo with collision-free 0° horizontal labels!
+    const soloLayer = prismSoloGroup ? layers.find(l => l.id === prismSoloGroup) : null;
+    if (soloLayer) {
+      const soloKey = `solo|${prismGardenId}|${soloLayer.id}`;
+      if (soloKey !== lastPrismKey) {
+        lastPrismKey = soloKey;
+        prismEl.innerHTML = `<div class="co-pr-head"><i class="co-idx-sw" style="background:${esc(soloLayer.color)}"></i><b>${esc(G.name)} · ${esc(soloLayer.name)}</b><small>${soloLayer.beds.size} ${soloLayer.beds.size === 1 ? 'bed' : 'beds'} soloed on photo</small><button type="button" class="co-pr-back" data-pr-back="1">All Layers</button></div>`;
+      }
+      prismEl.hidden = false;
+      const activeBoxes = soloLayer.fills.map(x => x.f.box);
+      const cutouts = activeBoxes.map(bx => `<rect x="${(bx.l - 2).toFixed(1)}" y="${(bx.t - 2).toFixed(1)}" width="${(bx.w + 4).toFixed(1)}" height="${(bx.h + 4).toFixed(1)}" rx="3" fill="#000000"/>`).join('');
+      let svg = `<defs><mask id="coPrMask"><rect x="0" y="0" width="${W}" height="${Hh}" fill="#ffffff"/>${cutouts}</mask></defs><rect class="co-spot-veil" x="0" y="0" width="${W}" height="${Hh}" mask="url(#coPrMask)"/>`;
+      const placed = [];
+      for (const { f } of soloLayer.fills) {
+        const lbl = f.variety ? `${f.crop} · ${f.variety}` : f.crop;
+        const pw = Math.ceil(width(lbl, 'co-pill-text') + 24), ph = 20;
+        const tries = [[0, 0], [0, -24], [0, 24], [pw * 0.55, 0], [-pw * 0.55, 0], [0, -48], [0, 48]];
+        let box = null;
+        for (const [dx, dy] of tries) {
+          const px = Math.max(10, Math.min(W - pw - 10, f.box.cx - pw / 2 + dx));
+          const py = Math.max(104, Math.min(Hh - ph - 74, f.box.cy - ph / 2 + dy));
+          const cand = { l: px, t: py, r: px + pw, b: py + ph };
+          if (!placed.some(p => hit(cand, p, 4))) { box = cand; break; }
+        }
+        if (!box) continue;
+        placed.push(box);
+        svg += `<rect class="co-hot-ring" x="${(f.box.l - 1).toFixed(1)}" y="${(f.box.t - 1).toFixed(1)}" width="${(f.box.w + 2).toFixed(1)}" height="${(f.box.h + 2).toFixed(1)}" rx="2"/><rect class="co-pill-box" x="${box.l.toFixed(1)}" y="${box.t.toFixed(1)}" width="${pw}" height="${ph}" rx="6"/><circle cx="${(box.l + 9).toFixed(1)}" cy="${(box.t + ph / 2).toFixed(1)}" r="3.6" fill="${esc(f.fill)}"/><text class="co-pill-text" x="${(box.l + 17).toFixed(1)}" y="${(box.t + ph / 2).toFixed(1)}">${esc(lbl)}</text>`;
+      }
+      return svg;
+    }
+
+    // EXPLODED GLASS STACK MODE: vertically aligned translucent botanical acetate plates!
+    const stackKey = `stack|${prismGardenId}|${layers.map(l => l.id + ':' + l.beds.size).join(',')}`;
+    if (stackKey !== lastPrismKey) {
+      lastPrismKey = stackKey;
+      const sheetsHtml = layers.map(lay => {
+        const colsHtml = ordered.map(b => {
+          const mine = b.fills.filter(f => lay.memberIds.has(f.groupId || 'other'));
+          const isOn = mine.length > 0;
+          const segsHtml = isOn
+            ? bedSegments(b).map(seg => {
+              const belongs = !seg.empty && lay.memberIds.has(seg.groupId || 'other');
+              const grow = Math.max(12, Math.round(seg.frac * 100));
+              if (!belongs) return `<span class="co-pr-seg" style="flex-grow:${grow};background:transparent"></span>`;
+              return `<button type="button" class="co-pr-seg" style="flex-grow:${grow};background:${esc(seg.fill)}" data-pr-planting="${esc(seg.plantingId)}" data-pr-bed="${esc(b.id)}" title="${esc(seg.crop + (seg.variety ? ' · ' + seg.variety : ''))}"></button>`;
+            }).join('')
+            : '';
+          return `<div class="co-pr-col${isOn ? ' on' : ''}"><span class="co-pr-num">${esc(b.n)}</span><div class="co-pr-slot">${segsHtml}</div></div>`;
+        }).join('');
+
+        // Build clean horizontal floating labels placed directly over the open sparse glass of this layer!
+        const nCols = ordered.length;
+        const groupedRuns = [];
+        ordered.forEach((b, idx) => {
+          const mine = b.fills.filter(f => lay.memberIds.has(f.groupId || 'other'));
+          if (!mine.length) return;
+          const first = mine[0];
+          const prev = groupedRuns[groupedRuns.length - 1];
+          if (prev && prev.crop === first.crop && prev.endIdx === idx - 1) {
+            prev.endIdx = idx;
+            for (const m of mine) if (m.variety) prev.vars.add(m.variety);
+          } else {
+            groupedRuns.push({ startIdx: idx, endIdx: idx, crop: first.crop, fill: first.fill, plantingId: first.plantingId, bedId: b.id, vars: new Set(mine.map(m => m.variety).filter(Boolean)) });
+          }
+        });
+        const labelsHtml = groupedRuns.map((run, rIdx) => {
+          const midPct = (((run.startIdx + run.endIdx + 1) / 2) / nCols) * 100;
+          const clampedPct = Math.max(12, Math.min(88, midPct));
+          const topPct = groupedRuns.length === 1 ? 50 : (rIdx % 2 === 0 ? 28 : 74);
+          const vList = [...run.vars];
+          const varStr = vList.length === 1 ? vList[0] : vList.length > 1 ? `${vList[0]} +${vList.length - 1}` : '';
+          const bRange = run.startIdx === run.endIdx ? `B${ordered[run.startIdx].n}` : `B${ordered[run.startIdx].n}–${ordered[run.endIdx].n}`;
+          return `<button type="button" class="co-pr-tag" style="left:${clampedPct.toFixed(1)}%;top:${topPct}%;transform:translate(-50%,-50%)" data-pr-planting="${esc(run.plantingId)}" data-pr-bed="${esc(run.bedId)}"><i style="background:${esc(run.fill)}"></i><b>${esc(run.crop)}</b><span>${esc(varStr ? `${varStr} · ${bRange}` : bRange)}</span></button>`;
+        }).join('');
+
+        const bedNums = [...lay.beds.values()].map(x => x.n).sort((a, b) => (Number(a) || 0) - (Number(b) || 0) || a.localeCompare(b)).join(', ');
+        return `<section class="co-pr-sheet" data-pr-group="${esc(lay.id)}"><div class="co-pr-meta"><div class="co-pr-title"><span class="co-pr-sw" style="background:${esc(lay.color)}"></span><div><b>${esc(lay.name)}</b><small>${lay.beds.size} ${lay.beds.size === 1 ? 'bed' : 'beds'} · Beds ${esc(bedNums)}</small></div></div><button type="button" class="co-pr-solo" data-pr-solo="${esc(lay.id)}">Solo on Map →</button></div><div class="co-pr-beds">${colsHtml}<div class="co-pr-labels">${labelsHtml}</div></div></section>`;
+      }).join('');
+
+      prismEl.innerHTML = `<div class="co-pr-head"><b>${esc(G.name)}</b><small>${layers.length} Exploded Botanical Glass Strata · aligned beds 1–${ordered.length} · hover to focus</small></div><div class="co-pr-stack">${sheetsHtml}</div>`;
+    }
+
+    const focusGrp = prismHotGroup || (hot && hot.f && hot.f.groupId) || null;
+    for (const sh of prismEl.querySelectorAll('.co-pr-sheet')) {
+      const gid = sh.dataset.prGroup;
+      sh.classList.toggle('hot', !!focusGrp && gid === focusGrp);
+      sh.classList.toggle('dim', !!focusGrp && gid !== focusGrp);
+    }
+    prismEl.hidden = false;
+    return '';
   }
 
   // ── IDEA 12 (LAB): 1D Horizontal Mac-Dock Fisheye Optical Accordion inside the garden plate ──
@@ -2048,7 +2734,9 @@
       medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
       fisheyeEl.hidden = true; sliceEl.hidden = true; packetsEl.hidden = true;
       compassEl.hidden = true; tiltEl.hidden = true; metroEl.hidden = true; loomBarEl.hidden = true; walkEl.hidden = true;
-      document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open');
+      unfoldEl.hidden = true; canopyKeyEl.hidden = true; canopyLensEl.hidden = true; sigBarEl.hidden = true;
+      chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; prismEl.hidden = true;
+      document.body.classList.remove('co-focus', 'co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open', 'co-chrono-open');
     };
     if (!active) return clearAll();
 
@@ -2070,7 +2758,9 @@
       stripEl.hidden = true; loupeEl.hidden = true; medallionsEl.hidden = true; riffleEl.hidden = true; levelEl.hidden = true; spotHintEl.hidden = true; indexEl.hidden = true;
       fisheyeEl.hidden = true; sliceEl.hidden = true; packetsEl.hidden = true;
       compassEl.hidden = true; tiltEl.hidden = true; metroEl.hidden = true; loomBarEl.hidden = true; walkEl.hidden = true;
-      document.body.classList.remove('co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open');
+      unfoldEl.hidden = true; canopyKeyEl.hidden = true; canopyLensEl.hidden = true; sigBarEl.hidden = true;
+      chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; prismEl.hidden = true;
+      document.body.classList.remove('co-loupe-on', 'co-strip-open', 'co-slice-open', 'co-walk-open', 'co-chrono-open');
       paintClaude(gardens, beds, over, hot, W, Hh);
       return;
     }
@@ -2090,7 +2780,12 @@
     if (mode !== 'tilt') { tiltEl.hidden = true; lastTiltKey = ''; }
     if (mode !== 'metro') { metroEl.hidden = true; lastMetroKey = ''; }
     if (mode !== 'loom') { loomBarEl.hidden = true; lastLoomKey = ''; }
-    if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level' && mode !== 'fisheye' && mode !== 'slice' && mode !== 'tilt' && mode !== 'loom' && mode !== 'walk') spotHintEl.hidden = true;
+    if (mode !== 'unfold') { unfoldEl.hidden = true; lastUnfoldKey = ''; }
+    if (mode !== 'canopy') { canopyKeyEl.hidden = true; canopyLensEl.hidden = true; lastCanopyKey = ''; }
+    if (mode !== 'signal') { sigBarEl.hidden = true; lastSigBarKey = ''; }
+    if (mode !== 'chrono') { chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; lastChronoKey = ''; document.body.classList.remove('co-chrono-open'); }
+    if (mode !== 'prism') { prismEl.hidden = true; lastPrismKey = ''; }
+    if (mode !== 'spotlight' && mode !== 'riffle' && mode !== 'level' && mode !== 'fisheye' && mode !== 'slice' && mode !== 'tilt' && mode !== 'loom' && mode !== 'walk' && mode !== 'unfold' && mode !== 'chrono' && mode !== 'prism') spotHintEl.hidden = true;
 
     const lensOn = map.classList.contains('lens-on');
     const deep = ftPx() >= 5.5;
@@ -2115,7 +2810,40 @@
     }
 
     // 1. Render docked panels FIRST so uiObstacles(M) knows their exact bounds
-    if (!lensOn && mode === 'strip') {
+    const flagSideByGarden = new Map();
+    if (!lensOn && mode === 'unfold') {
+      const ufG = pickFocusedGarden(gardens, over, unfoldHover, unfoldGardenId, W, Hh, true);
+      hideTip = !!ufG;
+      ringSvg += renderUnfold(ufG, hot, W, Hh, ox, oy);
+      if (!ufG) {
+        spotHintEl.innerHTML = '<span>Hover or zoom into any garden to unfold its horizontal accordion drafting plate</span>';
+        spotHintEl.hidden = false;
+      } else {
+        spotHintEl.hidden = true;
+      }
+    } else if (!lensOn && mode === 'chrono') {
+      const chG = pickFocusedGarden(gardens, over, chronoHover || !!chronoDrag, chronoGardenId, W, Hh, true);
+      hideTip = !!chG;
+      document.body.classList.toggle('co-chrono-open', !!chG);
+      if (chG) flagSideByGarden.set(chG.g.id, 'above');
+      ringSvg += renderChrono(chG, W, Hh, ox, oy);
+      if (!chG) {
+        spotHintEl.innerHTML = '<span>Hover or zoom into any garden to wipe Today ↔ Future across beds</span>';
+        spotHintEl.hidden = false;
+      } else {
+        spotHintEl.hidden = true;
+      }
+    } else if (!lensOn && mode === 'prism') {
+      const prG = pickFocusedGarden(gardens, over, prismHover, prismGardenId, W, Hh, true);
+      hideTip = !!prG;
+      ringSvg += renderPrism(prG, hot, W, Hh);
+      if (!prG) {
+        spotHintEl.innerHTML = '<span>Hover or zoom into any garden to explode its crop families into translucent glass layers</span>';
+        spotHintEl.hidden = false;
+      } else {
+        spotHintEl.hidden = true;
+      }
+    } else if (!lensOn && mode === 'strip') {
       const stripG = pickFocusedGarden(gardens, over, stripHover, stripGardenId, W, Hh, false);
       hideTip = !!stripG;
       document.body.classList.toggle('co-strip-open', !!stripG);
@@ -2169,12 +2897,12 @@
       ringSvg += renderPackets(gardens, hot, W, Hh);
     } else {
       stripEl.hidden = true; sliceEl.hidden = true; walkEl.hidden = true; tiltEl.hidden = true; levelEl.hidden = true; indexEl.hidden = true; packetsEl.hidden = true;
-      document.body.classList.remove('co-strip-open', 'co-slice-open', 'co-walk-open');
+      unfoldEl.hidden = true; chronoTopEl.hidden = true; chronoHandleEl.hidden = true; chronoHudEl.hidden = true; prismEl.hidden = true;
+      document.body.classList.remove('co-strip-open', 'co-slice-open', 'co-walk-open', 'co-chrono-open');
     }
 
     const obstacles = uiObstacles(M);
     const kept = [];
-    const flagSideByGarden = new Map();
     let s = '';
 
     // 2. Per-garden bed labels according to active mode
@@ -2198,7 +2926,7 @@
           s += drawChips(G, hot, obstacles, W, Hh, deep);
         } else if (mode === 'along') {
           s += drawAlong(G, hot, obstacles, W, Hh, deep);
-        } else if (mode === 'strip' || mode === 'slice' || mode === 'walk' || mode === 'tilt' || mode === 'loom' || mode === 'index' || mode === 'level' || mode === 'photos' || mode === 'packets') {
+        } else if (mode === 'strip' || mode === 'slice' || mode === 'walk' || mode === 'tilt' || mode === 'loom' || mode === 'index' || mode === 'level' || mode === 'photos' || mode === 'packets' || mode === 'unfold' || mode === 'canopy' || mode === 'signal' || mode === 'chrono' || mode === 'prism') {
           s += drawBedNumbers(G, hot, obstacles, W, Hh);
           if ((mode === 'strip' || mode === 'slice') && gardenPitch(G) < 14) s += drawWideRunBlocks(G);
         } else if (mode === 'riffle' || mode === 'fisheye') {
@@ -2211,7 +2939,14 @@
           if (gardenPitch(G) < 14) s += drawWideRunBlocks(G);
         }
       }
-      if (mode === 'photos') {
+      if (mode === 'canopy') {
+        const res = renderCanopy(gardens, over, hot, W, Hh, ox, oy);
+        s += res.svg;
+        if (res.focusedGardenId) flagSideByGarden.set(res.focusedGardenId, 'above');
+        if (res.hasLens) hideTip = true;
+      } else if (mode === 'signal') {
+        s += renderSignal(beds, hot, obstacles, W, Hh);
+      } else if (mode === 'photos') {
         renderPhotos(gardens, hot, obstacles, W, Hh, ox, oy);
       } else if (mode === 'loom') {
         const loomG = pickFocusedGarden(gardens, over, loomHover, loomGardenId, W, Hh, true);
@@ -2246,6 +2981,7 @@
     } else {
       for (const G of gardens.values()) s += drawBedNumbers(G, hot, obstacles, W, Hh);
       medallionsEl.hidden = true; riffleEl.hidden = true; fisheyeEl.hidden = true; loomBarEl.hidden = true; spotHintEl.hidden = true;
+      canopyKeyEl.hidden = true; canopyLensEl.hidden = true; sigBarEl.hidden = true;
     }
 
     // 3. Clamped dark-pill garden titles (never collide with beds, flags, rails, loom, toolbars, panels, or #mapBar)
@@ -2420,10 +3156,18 @@
     metroEl = document.createElement('div'); metroEl.className = 'co-metro'; metroEl.hidden = true; metroEl.setAttribute('aria-label', 'Farm transit map');
     loomBarEl = document.createElement('div'); loomBarEl.className = 'co-loom-bar'; loomBarEl.hidden = true; loomBarEl.setAttribute('aria-label', 'Crop loom gallery');
     walkEl = document.createElement('div'); walkEl.className = 'co-walk'; walkEl.hidden = true; walkEl.setAttribute('aria-label', 'Field walk controls');
+    unfoldEl = document.createElement('div'); unfoldEl.className = 'co-unfold'; unfoldEl.hidden = true; unfoldEl.setAttribute('aria-label', 'Accordion unfolded garden');
+    canopyKeyEl = document.createElement('div'); canopyKeyEl.className = 'co-canopy-key'; canopyKeyEl.hidden = true; canopyKeyEl.setAttribute('aria-label', 'Botanical canopy key');
+    canopyLensEl = document.createElement('div'); canopyLensEl.className = 'co-canopy-lens'; canopyLensEl.hidden = true; canopyLensEl.setAttribute('aria-hidden', 'true');
+    sigBarEl = document.createElement('div'); sigBarEl.className = 'co-sig-bar'; sigBarEl.hidden = true; sigBarEl.setAttribute('aria-label', 'Field-action triage filter');
+    chronoTopEl = document.createElement('div'); chronoTopEl.className = 'co-chrono-top'; chronoTopEl.hidden = true; chronoTopEl.setAttribute('aria-label', 'Split-time horizon selector');
+    chronoHandleEl = document.createElement('div'); chronoHandleEl.className = 'co-chrono-handle'; chronoHandleEl.hidden = true; chronoHandleEl.setAttribute('role', 'slider'); chronoHandleEl.setAttribute('aria-label', 'Drag time shutter left or right');
+    chronoHudEl = document.createElement('div'); chronoHudEl.className = 'co-chrono-hud'; chronoHudEl.hidden = true; chronoHudEl.setAttribute('aria-label', 'Today to future bed transition');
+    prismEl = document.createElement('div'); prismEl.className = 'co-prism'; prismEl.hidden = true; prismEl.setAttribute('aria-label', 'Exploded crop-family glass layers');
     switcher = buildSwitcher();
-    host.append(compassEl, layer, medallionsEl, tiltEl, metroEl, loomBarEl, list, lens, stripEl, sliceEl, walkEl, riffleEl, fisheyeEl, levelEl, spotHintEl, indexEl, packetsEl, loupeEl, switcher);
+    host.append(compassEl, layer, medallionsEl, tiltEl, metroEl, unfoldEl, prismEl, loomBarEl, canopyKeyEl, canopyLensEl, sigBarEl, chronoTopEl, chronoHandleEl, chronoHudEl, list, lens, stripEl, sliceEl, walkEl, riffleEl, fisheyeEl, levelEl, spotHintEl, indexEl, packetsEl, loupeEl, switcher);
 
-    // Graceful photo fallbacks across Medallions, Packets, Loom, and Walk
+    // Graceful photo fallbacks across Medallions, Packets, Loom, Walk, Unfold, Canopy, and Chrono
     const photoFallback = cls => e => {
       const img = e.target;
       if (!img || img.tagName !== 'IMG') return;
@@ -2435,12 +3179,126 @@
     };
     medallionsEl.addEventListener('error', photoFallback('co-med-init'), true);
     loomBarEl.addEventListener('error', photoFallback('co-med-init'), true);
+    unfoldEl.addEventListener('error', photoFallback('co-med-init'), true);
+    canopyLensEl.addEventListener('error', photoFallback('co-med-init'), true);
+    chronoHudEl.addEventListener('error', photoFallback('co-med-init'), true);
     packetsEl.addEventListener('error', photoFallback('co-pkt-init'), true);
 
-    // Clicking a garden name zooms into that garden
+    // Clicking a garden name zooms in; clicking a Signal pill opens its planting/bed directly
     layer.addEventListener('click', e => {
+      const sig = e.target.closest && e.target.closest('.co-sig-pill');
+      if (sig) {
+        if (sig.dataset.sigPlanting) App.select({ type: 'planting', id: sig.dataset.sigPlanting });
+        else if (sig.dataset.sigBed) App.select({ type: 'bed', id: sig.dataset.sigBed });
+        return;
+      }
       const t = e.target.closest && e.target.closest('.co-garden, .co-gpill');
       if (t && root.LRFMap && root.LRFMap.fitGarden) root.LRFMap.fitGarden(t.dataset.garden, true);
+    });
+
+    // Idea 22 (APEX): Continuous Cartographic Accordion Unfold (live slider + click-to-inspect)
+    unfoldEl.addEventListener('pointerenter', () => { unfoldHover = true; });
+    unfoldEl.addEventListener('pointerleave', () => { unfoldHover = false; });
+    unfoldEl.addEventListener('input', e => {
+      if (e.target && e.target.classList.contains('co-uf-slider')) {
+        unfoldScale = Math.max(1.0, Math.min(3.4, +e.target.value || 2.8));
+        later();
+      }
+    });
+    unfoldEl.addEventListener('click', e => {
+      const seg = e.target.closest && e.target.closest('[data-uf-planting]');
+      if (seg && seg.dataset.ufPlanting) { App.select({ type: 'planting', id: seg.dataset.ufPlanting }); return; }
+      const bed = e.target.closest && e.target.closest('[data-uf-bed]');
+      if (bed && bed.dataset.ufBed) App.select({ type: 'bed', id: bed.dataset.ufBed });
+    });
+
+    // Idea 23 (APEX): Living Botanical Foliage Key hover spotlight
+    canopyKeyEl.addEventListener('pointerenter', () => { canopyHover = true; });
+    canopyKeyEl.addEventListener('pointerleave', () => { canopyHover = false; canopyHotCrop = null; later(); });
+    canopyKeyEl.addEventListener('pointerover', e => {
+      const item = e.target.closest && e.target.closest('.co-ck-item');
+      const cr = item ? item.dataset.ckCrop || null : null;
+      if (cr !== canopyHotCrop) { canopyHotCrop = cr; later(); }
+    });
+    canopyKeyEl.addEventListener('click', e => {
+      const item = e.target.closest && e.target.closest('.co-ck-item');
+      if (!item) return;
+      canopyHotCrop = canopyHotCrop === item.dataset.ckCrop ? null : item.dataset.ckCrop;
+      later();
+    });
+
+    // Idea 24 (APEX): Agronomic Field-Action Triage filter pills
+    sigBarEl.addEventListener('click', e => {
+      const btn = e.target.closest && e.target.closest('[data-sig-filter]');
+      if (!btn) return;
+      sigFilter = btn.dataset.sigFilter || 'all';
+      lastSigBarKey = '';
+      later();
+    });
+
+    // Idea 25 (APEX): Live Draggable Split-Time Curtain (Chrono)
+    chronoTopEl.addEventListener('pointerenter', () => { chronoHover = true; });
+    chronoTopEl.addEventListener('pointerleave', () => { chronoHover = false; });
+    chronoTopEl.addEventListener('click', e => {
+      const btn = e.target.closest && e.target.closest('[data-ch-days]');
+      if (!btn) return;
+      chronoDays = +btn.dataset.chDays || 45;
+      lastChronoKey = '';
+      later();
+    });
+    chronoHandleEl.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const G = chronoGardenId ? gardensNow.get(chronoGardenId) : null;
+      if (!G) return;
+      const M = map.getBoundingClientRect();
+      chronoDrag = { left: M.left + G.box.l, width: Math.max(1, G.box.w) };
+    });
+    root.addEventListener('pointermove', e => {
+      if (!chronoDrag) return;
+      chronoFrac = Math.max(0.04, Math.min(0.96, (e.clientX - chronoDrag.left) / chronoDrag.width));
+      later();
+    });
+    root.addEventListener('pointerup', () => { if (chronoDrag) chronoDrag = null; });
+    chronoHudEl.addEventListener('pointerenter', () => { chronoHover = true; });
+    chronoHudEl.addEventListener('pointerleave', () => { chronoHover = false; });
+    chronoHudEl.addEventListener('click', e => {
+      const j = e.target.closest && e.target.closest('[data-ch-jump]');
+      if (j) {
+        const G = chronoGardenId ? gardensNow.get(chronoGardenId) : null;
+        if (G) {
+          const plain = G.beds.filter(b => !b.cells);
+          const up = plain.filter(b => b.up).length >= plain.length / 2;
+          const ordered = [...plain].sort((a, b) => up ? a.box.cx - b.box.cx || a.box.cy - b.box.cy : a.box.cy - b.box.cy || a.box.cx - b.box.cx);
+          const target = ordered[+j.dataset.chJump];
+          if (target) {
+            chronoFrac = Math.max(0.04, Math.min(0.96, (target.box.cx - G.box.l) / Math.max(1, G.box.w)));
+            later();
+          }
+        }
+        return;
+      }
+      const pl = e.target.closest && e.target.closest('[data-ch-planting]');
+      if (pl && pl.dataset.chPlanting) { App.select({ type: 'planting', id: pl.dataset.chPlanting }); return; }
+      const bd = e.target.closest && e.target.closest('[data-ch-bed]');
+      if (bd && bd.dataset.chBed) App.select({ type: 'bed', id: bd.dataset.chBed });
+    });
+
+    // Idea 26 (APEX): Exploded Translucent Botanical Glass Layers (Prism)
+    prismEl.addEventListener('pointerenter', () => { prismHover = true; });
+    prismEl.addEventListener('pointerleave', () => { prismHover = false; prismHotGroup = null; later(); });
+    prismEl.addEventListener('pointerover', e => {
+      const sh = e.target.closest && e.target.closest('.co-pr-sheet');
+      const gid = sh ? sh.dataset.prGroup || null : null;
+      if (gid !== prismHotGroup) { prismHotGroup = gid; later(); }
+    });
+    prismEl.addEventListener('click', e => {
+      if (e.target.closest && e.target.closest('[data-pr-back]')) { prismSoloGroup = null; lastPrismKey = ''; later(); return; }
+      const solo = e.target.closest && e.target.closest('[data-pr-solo]');
+      if (solo) { prismSoloGroup = solo.dataset.prSolo || null; lastPrismKey = ''; later(); return; }
+      const pl = e.target.closest && e.target.closest('[data-pr-planting]');
+      if (pl && pl.dataset.prPlanting) { App.select({ type: 'planting', id: pl.dataset.prPlanting }); return; }
+      const bd = e.target.closest && e.target.closest('[data-pr-bed]');
+      if (bd && bd.dataset.prBed) App.select({ type: 'bed', id: bd.dataset.prBed });
     });
 
     // Idea 17: Interactive Compass 90° rotated aerial map (drag, zoom, angle buttons, click-to-inspect)
