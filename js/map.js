@@ -32,7 +32,7 @@
   const beds = new Map();       // bedId -> { bed, geo, g, base, fills, tag, parts, status, drop }
   const gardenSize = new Map(); // gardenId -> number of spaces drawn
   const gardenBoxes = new Map(); // gardenId -> { id, name, count, box, items }
-  let edgesEl = null, lastEdgeKey = '';
+  let edgesEl = null, lastEdgeKey = '', notesEl = null, lastNoteKey = '', paintGen = 0, lastLabelState = '';
   const DIM_KEY = 'lrf.map.dimPhoto';
   let layers = { photo: true, dim: false, labels: true }, highlightCrop = null, highlightGroup = null, feetPerPx = 0.1, raf = 0, spaceDown = false;
   // While the layout is being edited this map only moves the view: picking, dragging and hover cards are the editor's.
@@ -76,7 +76,7 @@
     const plan = App.state.plan, eng = App.state.engine, map = plan.map || {}, world = $('mapBeds'), labels = $('mapGardens'), plates = $('mapPlates');
     const hasPhoto = !!App.state.mapImageUrl;
     feetPerPx = +map.ftPerPx > 0 ? +map.ftPerPx : eng.lib.blankFeetPerPx;
-    clear(world); clear(labels); clear(plates); clear($('mapOver')); beds.clear(); gardenSize.clear(); gardenBoxes.clear(); seated.clear(); lastEdgeKey = '';
+    clear(world); clear(labels); clear(plates); clear($('mapOver')); beds.clear(); gardenSize.clear(); gardenBoxes.clear(); seated.clear(); lastEdgeKey = ''; lastNoteKey = ''; lastLabelState = ''; paintGen++;
     const photo = $('mapPhoto');
     if (hasPhoto) { photo.setAttribute('href', App.state.mapImageUrl); photo.setAttribute('width', map.imgW || 2000); photo.setAttribute('height', map.imgH || 1200); }
     photo.style.display = hasPhoto && layers.photo ? '' : 'none';
@@ -346,7 +346,7 @@
         // a band along the bed: the first crop at the end nearer the top or left of the page, so every bed reads the same way
         const hgt = geo.L * (a1 - a0), y = flip ? -geo.L / 2 + geo.L * a0 : geo.L / 2 - geo.L * a1;
         fills.append(s('rect', { ...attrs, x: -geo.W / 2, y, width: geo.W, height: hgt }));
-        item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: '', dark, w: geo.W, l: hgt, cx: 0, cy: y + hgt / 2, along: hgt >= geo.W });
+        item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: '', color, dark, w: geo.W, l: hgt, cx: 0, cy: y + hgt / 2, along: hgt >= geo.W });
       });
       for (const part of item.parts) {
         const base = geo.shape === 'circle' ? -geo.rot : upright(geo.rot, part.along ? -90 : 0);
@@ -362,6 +362,7 @@
     if (root.LRFCard) root.LRFCard.keyFigure(true);   // the plan's figure in the key, with the card tried (#130)
     paintLegend(counts);
     paintHandles();
+    paintGen++;
     scheduleLabels();
   }
   /** Once the "Whole season" button; kept for its callers: on chooses Through the season, off goes back to In the ground. */
@@ -427,7 +428,7 @@
         // Rows, as they run down the bed.
         const rows = geo.ft && r.rows >= 1 && r.rows <= 16 ? r.rows : 0;
         if (rows) { let d = ''; for (let i = 0; i < rows; i++) { const x = b.x + (i + 0.5) / rows * b.w; d += `M${x} ${b.y}V${b.y + b.h}`; } fills.append(s('path.bed-rows', { d, stroke: shade(fill, ROWS) })); }
-        item.parts.push({ id, crop, shortCrop, variety, dark, w: b.w, l: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2, along: b.h >= b.w, f });
+        item.parts.push({ id, crop, shortCrop, variety, color: fill, dark, w: b.w, l: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2, along: b.h >= b.w, f });
       }
       // Names are drawn after the fills so they sit on top.
       for (const part of item.parts) {
@@ -445,6 +446,7 @@
     if (root.LRFCard) root.LRFCard.keyFigure(false);   // the plan's figure in the key, with the card tried (#130)
     paintLegend(counts);
     paintHandles();
+    paintGen++;
     scheduleLabels();
   }
   /**
@@ -605,95 +607,112 @@
   const fitStr = (str, room) => (str.length <= room ? str : str.slice(0, Math.max(1, room - 1)) + '…');
   function updateLabels() {
     const z = view.z, tagsOn = $('map').classList.contains('z-tags');
-    for (const { geo, parts, tag, planted: holds, lensEl } of beds.values()) {
-      const planted = holds || !!lensEl;   // in another lens than Crop the space's figure stands in it, and its number at its foot
-      for (const part of parts) {
-        const along = (part.along ? part.l : part.w) * z, across = (part.along ? part.w : part.l) * z;
-        const show = layers.labels && across >= 8 && along >= 22;
-        if (!show) {
-          if (part._k !== '0') { part.el.style.display = 'none'; part._k = '0'; }
-          continue;
-        }
-        const crop = part.crop || '', shortCrop = part.shortCrop || crop, variety = part.variety || '';
-        const twoLine = across >= 28 && along >= 36 && !!variety && !!crop;
-        const px = twoLine ? clamp(across * 0.36, 9.8, 12.0) : clamp(across * 0.60, 8.0, 12.5);
-        const pxKey = Math.round(px * 4);
-        const room = Math.max(2, Math.floor((along - 6) / (px * 0.54)));
-        let modeKey = '', line1 = '', line2 = '';
-        if (twoLine) {
-          line1 = crop.length <= room ? crop : fitStr(shortCrop, room);
-          line2 = fitStr(variety, Math.max(2, Math.floor((along - 6) / (px * 0.5))));
-          modeKey = `2|${pxKey}|${line1}|${line2}`;
-        } else if (variety && (crop.length + 3 + variety.length) <= room) {
-          line1 = crop; line2 = variety;
-          modeKey = `cv|${pxKey}|${line1}|${line2}`;
-        } else if (variety && shortCrop && (shortCrop.length + 3 + variety.length) <= room) {
-          line1 = shortCrop; line2 = variety;
-          modeKey = `cv|${pxKey}|${line1}|${line2}`;
-        } else {
-          const base = crop.length <= room ? crop : shortCrop.length <= room ? shortCrop : (part.short && room < 4 ? part.short : fitStr(shortCrop, room));
-          line1 = base;
-          modeKey = `1|${pxKey}|${line1}`;
-        }
-        if (part._k !== modeKey) {
-          part._k = modeKey;
-          part.el.style.display = '';
-          part.el.style.setProperty('--label-size', (px / z) + 'px');
+    const labelState = `${z}|${layers.labels ? 1 : 0}|${tagsOn ? 1 : 0}|${paintGen}`;
+    if (labelState !== lastLabelState) {
+      lastLabelState = labelState;
+      for (const { geo, parts, tag, planted: holds, lensEl } of beds.values()) {
+        const planted = holds || !!lensEl;   // in another lens than Crop the space's figure stands in it, and its number at its foot
+        for (const part of parts) {
+          const along = (part.along ? part.l : part.w) * z, across = (part.along ? part.w : part.l) * z;
+          const show = layers.labels && ((across >= 8.2 && along >= 22) || (tagsOn && across >= 7.2 && along >= 42));
+          part._shown = show;
+          if (!show) {
+            if (part._k !== '0') { part.el.style.display = 'none'; part._k = '0'; }
+            continue;
+          }
+          const crop = part.crop || '', shortCrop = part.shortCrop || crop, variety = part.variety || '';
+          const twoLine = across >= 28 && along >= 36 && !!variety && !!crop;
+          const px = twoLine ? clamp(across * 0.36, 9.8, 12.0) : across < 8.2 ? clamp(across * 0.78, 6.4, 7.2) : clamp(across * 0.60, 8.0, 12.5);
+          const pxKey = Math.round(px * 4);
+          const room = Math.max(2, Math.floor((along - 8) / (px * 0.50)));
+          let modeKey = '', line1 = '', line2 = '';
           if (twoLine) {
-            clear(part.el);
-            part.el.append(s('tspan', { x: 0, dy: '-0.46em' }, line1), s('tspan.lbl-var', { x: 0, dy: '1.14em' }, line2));
-          } else if (line2) {
-            clear(part.el);
-            part.el.append(s('tspan', {}, line1), s('tspan.lbl-var', {}, ' · ' + line2));
+            line1 = crop.length <= room ? crop : fitStr(shortCrop, room);
+            line2 = fitStr(variety, Math.max(2, Math.floor((along - 8) / (px * 0.50))));
+            modeKey = `2|${pxKey}|${line1}|${line2}`;
+          } else if (variety && (crop.length + 3 + variety.length) <= room) {
+            line1 = crop; line2 = variety;
+            modeKey = `cv|${pxKey}|${line1}|${line2}`;
+          } else if (variety && shortCrop && (shortCrop.length + 3 + variety.length) <= room) {
+            line1 = shortCrop; line2 = variety;
+            modeKey = `cv|${pxKey}|${line1}|${line2}`;
+          } else if (variety && shortCrop && (room - shortCrop.length - 3) >= 5) {
+            line1 = shortCrop; line2 = fitStr(variety, room - shortCrop.length - 3);
+            modeKey = `cv|${pxKey}|${line1}|${line2}`;
           } else {
-            part.el.textContent = line1;
+            const base = crop.length <= room ? crop : shortCrop.length <= room ? shortCrop : (part.short && room < 4 ? part.short : fitStr(shortCrop, room));
+            line1 = base;
+            modeKey = `1|${pxKey}|${line1}`;
+          }
+          if (part._k !== modeKey) {
+            part._k = modeKey;
+            part.el.style.display = '';
+            part.el.style.setProperty('--label-size', (px / z) + 'px');
+            if (twoLine) {
+              clear(part.el);
+              part.el.append(s('tspan', { x: 0, dy: '-0.46em' }, line1), s('tspan.lbl-var', { x: 0, dy: '1.14em' }, line2));
+            } else if (line2) {
+              clear(part.el);
+              part.el.append(s('tspan', {}, line1), s('tspan.lbl-var', {}, ' · ' + line2));
+            } else {
+              part.el.textContent = line1;
+            }
           }
         }
+        // Consistent bed numbers: aligned along one clean foot baseline once zoomed in (empty & planted alike); centered inside empty beds far out.
+        const foot = geo.shape !== 'circle' && geo.W * z >= 10 && tagsOn;
+        const center = !foot && !planted && Math.min(geo.W, geo.L) * z >= 11;
+        const fits = foot || center;
+        tag.style.display = layers.labels && fits ? '' : 'none';
+        if (fits) tag.setAttribute('transform', foot ? `translate(0 ${geo.L / 2 + 8.5 / z}) rotate(${-geo.rot})` : `rotate(${-geo.rot})`);
       }
-      // Consistent bed numbers: aligned along one clean foot baseline once zoomed in (empty & planted alike); centered inside empty beds far out.
-      const foot = geo.shape !== 'circle' && geo.W * z >= 10 && tagsOn;
-      const center = !foot && !planted && Math.min(geo.W, geo.L) * z >= 11;
-      const fits = foot || center;
-      tag.style.display = layers.labels && fits ? '' : 'none';
-      if (fits) tag.setAttribute('transform', foot ? `translate(0 ${geo.L / 2 + 8.5 / z}) rotate(${-geo.rot})` : `rotate(${-geo.rot})`);
-    }
-    for (const { geo, lensEl, lensText } of beds.values()) {
-      if (!lensEl) continue;
-      const along = Math.max(geo.W, geo.L) * z, across = Math.min(geo.W, geo.L) * z, show = layers.labels && !!lensText && across >= 12 && along >= lensText.length * 6.6 + 6;
-      lensEl.style.display = show ? '' : 'none';
-      if (show) { lensEl.textContent = lensText; lensEl.setAttribute('transform', `rotate(${geo.shape === 'circle' ? -geo.rot : upright(geo.rot, geo.L >= geo.W ? -90 : 0)})`); }
+      for (const { geo, lensEl, lensText } of beds.values()) {
+        if (!lensEl) continue;
+        const along = Math.max(geo.W, geo.L) * z, across = Math.min(geo.W, geo.L) * z, show = layers.labels && !!lensText && across >= 12 && along >= lensText.length * 6.6 + 6;
+        lensEl.style.display = show ? '' : 'none';
+        if (show) { lensEl.textContent = lensText; lensEl.setAttribute('transform', `rotate(${geo.shape === 'circle' ? -geo.rot : upright(geo.rot, geo.L >= geo.W ? -90 : 0)})`); }
+      }
     }
     $('mapGardens').style.display = layers.labels ? '' : 'none';
-    if (!layers.labels) { if (edgesEl) { edgesEl.hidden = true; lastEdgeKey = ''; } return; }
+    if (!layers.labels) {
+      if (edgesEl) { edgesEl.hidden = true; lastEdgeKey = ''; }
+      if (notesEl) { notesEl.hidden = true; lastNoteKey = ''; }
+      return;
+    }
     // Garden names: clean editorial pills anchored above each garden plate, giving way to larger gardens and map toolbars/legend.
     const names = [...$('mapGardens').children].sort((a, b) => (gardenSize.get(b.dataset.garden) || 0) - (gardenSize.get(a.dataset.garden) || 0));
     const rePill = z !== lastPillZ;
     lastPillZ = z;
     for (const el of names) {
-      el.style.visibility = '';
       const gx = +el.dataset.gx || 0, gy = +el.dataset.gy || 0;
-      el.setAttribute('transform', `translate(${gx} ${gy - 12 / z})`);
+      if (rePill || !el.getAttribute('transform')) el.setAttribute('transform', `translate(${gx} ${gy - 12 / z})`);
       const pill = el.querySelector('.garden-pill'), txt = el.querySelector('text');
-      if (pill && txt && (rePill || !pill.getAttribute('width'))) {
-        const bb = txt.getBBox(), px = 6 / z, py = 2.5 / z;
+      if (pill && txt && (rePill || !el._sw)) {
+        const bb = txt.getBBox(), px = 6 / z, py = 2.5 / z, pw = bb.width + 2 * px, ph = bb.height + 2 * py;
         pill.setAttribute('x', (bb.x - px).toFixed(2));
         pill.setAttribute('y', (bb.y - py).toFixed(2));
-        pill.setAttribute('width', (bb.width + 2 * px).toFixed(2));
-        pill.setAttribute('height', (bb.height + 2 * py).toFixed(2));
+        pill.setAttribute('width', pw.toFixed(2));
+        pill.setAttribute('height', ph.toFixed(2));
         pill.setAttribute('rx', (4 / z).toFixed(2));
+        el._sw = pw * z;
+        el._sh = ph * z;
       }
     }
     const { m, top, foot } = overlays(), obs = document.body.dataset.layout ? [] : [...top, ...foot];
     const kept = [];
     for (const el of names) {
-      const r = el.getBoundingClientRect();
-      const box = { l: r.left - m.left, r: r.right - m.left, t: r.top - m.top, b: r.bottom - m.top };
+      const gx = +el.dataset.gx || 0, gy = +el.dataset.gy || 0;
+      const cx = gx * z + view.x, cy = gy * z - 12 + view.y, sw = el._sw || 80, sh = el._sh || 18;
+      const box = { l: cx - sw / 2, r: cx + sw / 2, t: cy - sh / 2, b: cy + sh / 2 };
       const off = box.r < 0 || box.l > m.width || box.b < 0 || box.t > m.height;
       const hit = !off && (kept.some(k => box.l < k.r + 6 && k.l < box.r + 6 && box.t < k.b + 4 && k.t < box.b + 4) ||
         obs.some(o => box.l < o.r + 4 && o.l < box.r + 4 && box.t < o.b + 4 && o.t < box.b + 4));
-      if (hit) el.style.visibility = 'hidden'; else if (!off) kept.push(box);
+      const vis = hit ? 'hidden' : '';
+      if (el.style.visibility !== vis) el.style.visibility = vis;
+      if (!hit && !off) kept.push(box);
     }
-    updateEdges(kept);
+    const edgeBoxes = updateEdges(kept);
+    updateNotes(kept, edgeBoxes);
   }
   function ensureEdges() {
     if (edgesEl) return edgesEl;
@@ -709,18 +728,19 @@
   }
   function updateEdges(gardenPills = []) {
     const host = ensureEdges();
-    if (!host) return;
-    const hide = () => { host.hidden = true; lastEdgeKey = ''; };
-    if (!layers.labels || locked || document.body.dataset.layout || cardOnMap() || gardenBoxes.size < 2 || view.z <= (view.home || 0) * 1.15) { hide(); return; }
+    if (!host) return [];
+    const hide = () => { host.hidden = true; lastEdgeKey = ''; return []; };
+    if (!layers.labels || locked || document.body.dataset.layout || cardOnMap() || gardenBoxes.size < 2 || view.z <= (view.home || 0) * 1.15) return hide();
     const { m, top, foot } = overlays();
-    if (!m.width || !m.height) { hide(); return; }
+    if (!m.width || !m.height) return hide();
     const area = clearArea();
     const L = 12, R = m.width - 12, T = Math.max(area.t + 2, 12), B = Math.min(area.b - 2, m.height - 12);
-    if (R - L < 240 || B - T < 140) { hide(); return; }
+    if (R - L < 240 || B - T < 140) return hide();
     const sample = $('mapSample'), sr = sample && !sample.hidden ? sample.getBoundingClientRect() : null;
     const obs = [...top, ...foot, ...gardenPills];
     if (sr && sr.height) obs.push({ l: sr.left - m.left, r: sr.right - m.left, t: sr.top - m.top, b: sr.bottom - m.top });
     const eng = App.state.engine, z = view.z, hPill = 22;
+    const narrow = m.width < 640, maxTotal = narrow ? 2 : 4, maxPerEdge = narrow ? 1 : 2;
     const weightOf = g => g.items.reduce((sum, it) => sum + (eng.isSoilBed(it.bed) ? 1 : 0.25), 0);
     const softObs = [];
     const offscreen = [];
@@ -743,14 +763,14 @@
     const hardHit = box => obs.some(o => overlaps(box, o, 8, 6)) || placed.some(o => overlaps(box, o, 10, 6));
     const softHit = box => softObs.some(o => overlaps(box, o, 6, 6));
     for (const { g, sx0, sx1, sy0, sy1 } of offscreen) {
-      if (items.length >= 4) break;
+      if (items.length >= maxTotal) break;
       const gx = (sx0 + sx1) / 2, gy = (sy0 + sy1) / 2, dx = gx - mx, dy = gy - my;
       if (Math.hypot(dx, dy) < 1) continue;
       const tx = dx > 0 ? (R - mx) / dx : dx < 0 ? (L - mx) / dx : Infinity;
       const ty = dy > 0 ? (B - my) / dy : dy < 0 ? (T - my) / dy : Infinity;
       const t = Math.min(tx, ty);
       const edge = tx <= ty ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
-      if (perEdge[edge] >= 2) continue;
+      if (perEdge[edge] >= maxPerEdge) continue;
       const label = fitStr(g.name, 20), wPill = clamp(Math.round(label.length * 6.4 + 30), 62, 168);
       const px = mx + dx * t, py = my + dy * t;
       let cleanSpot = null, fallbackSpot = null;
@@ -785,10 +805,10 @@
       perEdge[edge]++;
       items.push({ id: g.id, name: g.name, label, edge, pos: spot.pos, rightGap: m.width - R, topY: spot.box.t });
     }
-    if (!items.length) { hide(); return; }
+    if (!items.length) return hide();
     const key = items.map(it => `${it.id}:${it.edge}:${Math.round(it.pos)}:${Math.round(it.rightGap)}:${Math.round(it.topY)}`).join('|');
     host.hidden = false;
-    if (key === lastEdgeKey) return;
+    if (key === lastEdgeKey) return placed;
     lastEdgeKey = key;
     clear(host);
     for (const it of items) {
@@ -808,6 +828,143 @@
       }
       host.append(btn);
     }
+    return placed;
+  }
+  function ensureNotes() {
+    if (notesEl) return notesEl;
+    const svg = $('map');
+    if (!svg || !svg.parentElement) return null;
+    notesEl = h('div.map-notes', { id: 'mapNotes', 'aria-label': 'Short bed labels' });
+    notesEl.addEventListener('click', e => {
+      const btn = e.target.closest('.note-pill[data-bed]');
+      if (!btn) return;
+      e.stopPropagation();
+      const bedId = btn.dataset.bed, pid = btn.dataset.planting || '';
+      const item = beds.get(bedId);
+      if (item && root.LRFCard && root.LRFCard.bedSeasonOn(item.bed)) root.LRFCard.openBedFromMap(bedId, pid || undefined);
+      else if (pid && !seasonOn()) App.select({ type: 'planting', id: pid });
+      else App.select({ type: 'bed', id: bedId });
+    });
+    svg.after(notesEl);
+    return notesEl;
+  }
+  /**
+   * Strictly limited local micro-callouts: at working zoom or closer, when only a small handful (1..6) of visible
+   * soil beds have short/narrow sections whose text cannot fit inside the bed, place a whisper-quiet tag right
+   * beside the bed in open lawn—never overlapping another bed, never active at Fit farm or when zoomed too far out.
+   */
+  function updateNotes(gardenPills = [], edgeBoxes = []) {
+    const host = ensureNotes();
+    if (!host) return;
+    const hide = () => { host.hidden = true; lastNoteKey = ''; };
+    const lensActive = root.LRFMapLens && root.LRFMapLens.lens() !== 'crop';
+    if (!layers.labels || locked || document.body.dataset.layout || cardOnMap() || lensActive || view.z < (view.home || 0) * 1.25 || (view.z / feetPerPx) < 2.6) { hide(); return; }
+    const { m, top, foot } = overlays();
+    if (m.width < 520 || m.height < 260) { hide(); return; }
+    const area = clearArea();
+    const L = 12, R = m.width - 12, T = Math.max(area.t + 2, 12), B = Math.min(area.b - 2, m.height - 12);
+    const eng = App.state.engine, z = view.z;
+    const bedRects = [], missingBeds = [];
+    for (const item of beds.values()) {
+      const { bed, geo, g, parts } = item;
+      const pts = corners(geo);
+      let bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
+      for (const [wx, wy] of pts) {
+        const sx = wx * z + view.x, sy = wy * z + view.y;
+        bx0 = Math.min(bx0, sx); bx1 = Math.max(bx1, sx); by0 = Math.min(by0, sy); by1 = Math.max(by1, sy);
+      }
+      if (bx1 < -20 || bx0 > m.width + 20 || by1 < -20 || by0 > m.height + 20) continue;
+      bedRects.push({ l: bx0, r: bx1, t: by0, b: by1 });
+      if (!eng.isSoilBed(bed) || !parts.length || g.classList.contains('dim')) continue;
+      const hiddenAll = parts.filter(p => !p._shown);
+      if (!hiddenAll.length) continue;
+      const shownSet = new Set(parts.filter(p => p._shown).map(p => p.shortCrop || p.crop).filter(Boolean));
+      const hiddenParts = hiddenAll.filter(p => !shownSet.has(p.shortCrop || p.crop));
+      if (!hiddenParts.length) continue;
+      const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
+      if (cx < L || cx > R || cy < T || cy > B) continue;
+      const rad = geo.rot * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+      let ax = 0, ay = 0;
+      const names = [];
+      for (const p of hiddenParts) {
+        const wx = geo.x + p.cx * cos - p.cy * sin, wy = geo.y + p.cx * sin + p.cy * cos;
+        ax += wx * z + view.x; ay += wy * z + view.y;
+        const nm = p.shortCrop || p.crop;
+        if (nm && !names.includes(nm)) names.push(nm);
+      }
+      if (!names.length) continue;
+      ax /= hiddenParts.length; ay /= hiddenParts.length;
+      const text = fitStr(names.length <= 2 ? names.join(' · ') : `${names[0]} +${names.length - 1}`, 22);
+      const pid = hiddenParts.length === 1 && !String(hiddenParts[0].id || '').startsWith('season-') ? hiddenParts[0].id : '';
+      missingBeds.push({ bedId: bed.id, pid, text, full: names.join(', '), color: hiddenParts[0].color || 'var(--ink)', ax, ay, bx0, bx1, by0, by1 });
+    }
+    if (!missingBeds.length || missingBeds.length > 6) { hide(); return; }
+    const sample = $('mapSample'), sr = sample && !sample.hidden ? sample.getBoundingClientRect() : null;
+    const uiObs = [...top, ...foot, ...gardenPills, ...edgeBoxes];
+    if (sr && sr.height) uiObs.push({ l: sr.left - m.left, r: sr.right - m.left, t: sr.top - m.top, b: sr.bottom - m.top });
+    const placedNotes = [], items = [], hNote = 19;
+    const overlaps = (a, b, px, py) => a.l < b.r + px && b.l < a.r + px && a.t < b.b + py && b.t < a.b + py;
+    const blocked = box => box.l < L || box.r > R || box.t < T || box.b > B ||
+      uiObs.some(o => overlaps(box, o, 6, 4)) ||
+      bedRects.some(o => overlaps(box, o, 4, 4)) ||
+      placedNotes.some(o => overlaps(box, o, 6, 4));
+    for (const mb of missingBeds) {
+      const wNote = clamp(Math.round(mb.text.length * 6.0 + 20), 44, 156);
+      const sides = [
+        { k: 'r', d: Math.abs(mb.bx1 - mb.ax) },
+        { k: 'l', d: Math.abs(mb.ax - mb.bx0) },
+        { k: 't', d: Math.abs(mb.ay - mb.by0) },
+        { k: 'b', d: Math.abs(mb.by1 - mb.ay) }
+      ].sort((a, b) => a.d - b.d);
+      let spot = null;
+      for (const reach of [14, 26]) {
+        for (const { k } of sides) {
+          for (const off of [0, 18, -18]) {
+            let x0, y0, sx, sy, ex, ey;
+            if (k === 'r') {
+              x0 = mb.bx1 + reach; y0 = mb.ay - hNote / 2 + off;
+              sx = mb.bx1; sy = clamp(mb.ay, mb.by0 + 2, mb.by1 - 2); ex = x0; ey = y0 + hNote / 2;
+            } else if (k === 'l') {
+              x0 = mb.bx0 - reach - wNote; y0 = mb.ay - hNote / 2 + off;
+              sx = mb.bx0; sy = clamp(mb.ay, mb.by0 + 2, mb.by1 - 2); ex = x0 + wNote; ey = y0 + hNote / 2;
+            } else if (k === 't') {
+              x0 = mb.ax - wNote / 2 + off; y0 = mb.by0 - reach - hNote;
+              sx = clamp(mb.ax, mb.bx0 + 2, mb.bx1 - 2); sy = mb.by0; ex = x0 + wNote / 2; ey = y0 + hNote;
+            } else {
+              x0 = mb.ax - wNote / 2 + off; y0 = mb.by1 + reach + 4;
+              sx = clamp(mb.ax, mb.bx0 + 2, mb.bx1 - 2); sy = mb.by1; ex = x0 + wNote / 2; ey = y0;
+            }
+            const box = { l: x0, r: x0 + wNote, t: y0, b: y0 + hNote };
+            if (!blocked(box)) { spot = { box, sx, sy, ex, ey }; break; }
+          }
+          if (spot) break;
+        }
+        if (spot) break;
+      }
+      if (!spot) continue;
+      placedNotes.push(spot.box);
+      items.push({ ...mb, ...spot });
+    }
+    if (!items.length) { hide(); return; }
+    const key = items.map(it => `${it.bedId}:${it.text}:${Math.round(it.box.l)},${Math.round(it.box.t)}:${Math.round(it.sx)},${Math.round(it.sy)}`).join('|');
+    host.hidden = false;
+    if (key === lastNoteKey) return;
+    lastNoteKey = key;
+    clear(host);
+    const lines = s('svg.note-lines', { 'aria-hidden': 'true' });
+    for (const it of items) {
+      lines.append(
+        s('line.note-stem', { x1: it.sx.toFixed(1), y1: it.sy.toFixed(1), x2: it.ex.toFixed(1), y2: it.ey.toFixed(1) }),
+        s('circle.note-dot', { cx: it.sx.toFixed(1), cy: it.sy.toFixed(1), r: '2' })
+      );
+      const btn = h('button.note-pill', { type: 'button', title: it.full, dataset: { bed: it.bedId, planting: it.pid } },
+        h('i', { style: { background: it.color } }),
+        h('span', it.text));
+      btn.style.left = `${Math.round(it.box.l)}px`;
+      btn.style.top = `${Math.round(it.box.t)}px`;
+      host.append(btn);
+    }
+    host.prepend(lines);
   }
   /** The view that frames some spaces, with room for the tools above and the legend below. Nothing is moved here. */
   function framed(items, pad, top = 30, most = 60) {
@@ -951,12 +1108,12 @@
       const x0 = cx - viewW / 2 + padX, x1 = cx + viewW / 2 - padX;
       const y0 = cy - viewH / 2 + padY, y1 = cy + viewH / 2 - padY;
       let score = 0;
-      const framedBeds = [];
+      const wholeBeds = [], framedBeds = [];
       for (const g of gs) {
         const whole = g.box.x0 >= x0 && g.box.x1 <= x1 && g.box.y0 >= y0 && g.box.y1 <= y1;
         if (whole) {
           score += g.w * 1.45 + 1.2;
-          for (const item of g.items) framedBeds.push(item);
+          for (const item of g.items) { wholeBeds.push(item); framedBeds.push(item); }
         } else {
           for (const item of g.items) {
             if (item.geo.x >= x0 && item.geo.x <= x1 && item.geo.y >= y0 && item.geo.y <= y1) {
@@ -966,12 +1123,12 @@
           }
         }
       }
-      if (!best || score > best.score) best = { score, cx, cy, framedBeds };
+      if (!best || score > best.score) best = { score, cx, cy, focusBeds: wholeBeds.length ? wholeBeds : framedBeds };
     }
     if (!best) return homeAll;
     let fx = best.cx, fy = best.cy;
-    if (best.framedBeds.length) {
-      const fb = bounds(best.framedBeds);
+    if (best.focusBeds.length) {
+      const fb = bounds(best.focusBeds);
       if ((fb.x1 - fb.x0) <= viewW * 0.96 && (fb.y1 - fb.y0) <= viewH * 0.92) {
         fx = (fb.x0 + fb.x1) / 2;
         fy = (fb.y0 + fb.y1) / 2;
@@ -1562,7 +1719,7 @@
     App.on('ghost', () => { if (App.state.view !== 'map') { ghostsStale = true; return; } if (!seasonOn()) paint(); });
     App.on('view', () => { if (App.state.view === 'map' && ghostsStale) { ghostsStale = false; if (!seasonOn()) paint(); } });
     App.on('sel', () => { paintSelection(); scheduleLabels(); if (App.state.sel) { backDue = false; revealPick(); } else requestAnimationFrame(goBack); });
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lastPillZ = 0; scheduleLabels(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lastPillZ = 0; lastLabelState = ''; scheduleLabels(); });
     App.on('view', () => { if (App.state.view === 'map' && backDue && !App.state.sel) requestAnimationFrame(goBack); });
     App.on('view', () => { if (App.state.view === 'map' && !view.fitted) requestAnimationFrame(() => fit()); });
     if (root.LRFMapLens) root.LRFMapLens.init();   // the key's heading as a menu, and Year beside the map's date (js/maplens.js)
