@@ -221,6 +221,14 @@ body.armed #map, body.armed #map * { cursor: crosshair; }
 .on-photo .garden-label text { fill: #ffffff; }
 .garden-label:hover .garden-pill { fill: var(--flag-deep); stroke: var(--flag-deep); }
 .garden-label:hover text { fill: #ffffff; }
+/* quiet off-screen garden waypoints shown at working zoom so the grower can glide block-to-block without zooming out */
+.map-edges { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.map-edges[hidden], body[data-layout] .map-edges { display: none !important; }
+.edge-pill { position: absolute; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--space-4); height: 22px; padding: 0 var(--space-8); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: var(--corner-pill); background: color-mix(in srgb, var(--raised) 88%, transparent); color: var(--ink-2); font: 600 var(--type-11) var(--body); white-space: nowrap; box-shadow: var(--shadow-card); cursor: pointer; transition: background var(--speed-press) var(--ease), color var(--speed-press) var(--ease), border-color var(--speed-press) var(--ease); }
+.edge-pill i { font-style: normal; color: var(--flag-deep); }
+.edge-pill:hover { background: var(--ink); color: #ffffff; border-color: var(--ink); }
+.edge-pill:hover i { color: #ffffff; }
+@media print { .map-edges { display: none !important; } }
 /* the selected planting: an outline and two ends to drag */
 /* what is selected is outlined in orange cased in white, so the outline is seen on any colour */
 .sel-box { fill: none; stroke: var(--flag); stroke-width: 3px; vector-effect: non-scaling-stroke; pointer-events: none; filter: drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 2.5px rgba(19, 36, 28, 0.6)); }

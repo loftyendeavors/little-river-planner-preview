@@ -31,6 +31,8 @@
   let photoSeen = null;   // the photo the view was last fitted to: one that arrives after the first fit is fitted to in its turn
   const beds = new Map();       // bedId -> { bed, geo, g, base, fills, tag, parts, status, drop }
   const gardenSize = new Map(); // gardenId -> number of spaces drawn
+  const gardenBoxes = new Map(); // gardenId -> { id, name, count, box, items }
+  let edgesEl = null, lastEdgeKey = '';
   const DIM_KEY = 'lrf.map.dimPhoto';
   let layers = { photo: true, dim: false, labels: true }, highlightCrop = null, highlightGroup = null, feetPerPx = 0.1, raf = 0, spaceDown = false;
   // While the layout is being edited this map only moves the view: picking, dragging and hover cards are the editor's.
@@ -74,7 +76,7 @@
     const plan = App.state.plan, eng = App.state.engine, map = plan.map || {}, world = $('mapBeds'), labels = $('mapGardens'), plates = $('mapPlates');
     const hasPhoto = !!App.state.mapImageUrl;
     feetPerPx = +map.ftPerPx > 0 ? +map.ftPerPx : eng.lib.blankFeetPerPx;
-    clear(world); clear(labels); clear(plates); clear($('mapOver')); beds.clear(); gardenSize.clear(); seated.clear();
+    clear(world); clear(labels); clear(plates); clear($('mapOver')); beds.clear(); gardenSize.clear(); gardenBoxes.clear(); seated.clear(); lastEdgeKey = '';
     const photo = $('mapPhoto');
     if (hasPhoto) { photo.setAttribute('href', App.state.mapImageUrl); photo.setAttribute('width', map.imgW || 2000); photo.setAttribute('height', map.imgH || 1200); }
     photo.style.display = hasPhoto && layers.photo ? '' : 'none';
@@ -122,6 +124,7 @@
         );
       }
       const box = bounds(own);
+      gardenBoxes.set(garden.id, { id: garden.id, name: garden.name, count: own.length, box, items: own });
       const gl = s('g.garden-label', { 'data-garden': garden.id, 'data-gx': ((box.x0 + box.x1) / 2).toFixed(2), 'data-gy': plateTopY.toFixed(2) },
         s('title', `Zoom to ${garden.name}`),
         s('rect.garden-pill'),
@@ -661,7 +664,7 @@
       if (show) { lensEl.textContent = lensText; lensEl.setAttribute('transform', `rotate(${geo.shape === 'circle' ? -geo.rot : upright(geo.rot, geo.L >= geo.W ? -90 : 0)})`); }
     }
     $('mapGardens').style.display = layers.labels ? '' : 'none';
-    if (!layers.labels) return;
+    if (!layers.labels) { if (edgesEl) { edgesEl.hidden = true; lastEdgeKey = ''; } return; }
     // Garden names: clean editorial pills anchored above each garden plate, giving way to larger gardens and map toolbars/legend.
     const names = [...$('mapGardens').children].sort((a, b) => (gardenSize.get(b.dataset.garden) || 0) - (gardenSize.get(a.dataset.garden) || 0));
     const rePill = z !== lastPillZ;
@@ -689,6 +692,121 @@
       const hit = !off && (kept.some(k => box.l < k.r + 6 && k.l < box.r + 6 && box.t < k.b + 4 && k.t < box.b + 4) ||
         obs.some(o => box.l < o.r + 4 && o.l < box.r + 4 && box.t < o.b + 4 && o.t < box.b + 4));
       if (hit) el.style.visibility = 'hidden'; else if (!off) kept.push(box);
+    }
+    updateEdges(kept);
+  }
+  function ensureEdges() {
+    if (edgesEl) return edgesEl;
+    const svg = $('map');
+    if (!svg || !svg.parentElement) return null;
+    edgesEl = h('div.map-edges', { id: 'mapEdges', role: 'navigation', 'aria-label': 'Off-screen gardens' });
+    edgesEl.addEventListener('click', e => {
+      const btn = e.target.closest('.edge-pill[data-garden]');
+      if (btn) { e.stopPropagation(); panToGarden(btn.dataset.garden); }
+    });
+    svg.after(edgesEl);
+    return edgesEl;
+  }
+  function updateEdges(gardenPills = []) {
+    const host = ensureEdges();
+    if (!host) return;
+    const hide = () => { host.hidden = true; lastEdgeKey = ''; };
+    if (!layers.labels || locked || document.body.dataset.layout || cardOnMap() || gardenBoxes.size < 2 || view.z <= (view.home || 0) * 1.15) { hide(); return; }
+    const { m, top, foot } = overlays();
+    if (!m.width || !m.height) { hide(); return; }
+    const area = clearArea();
+    const L = 12, R = m.width - 12, T = Math.max(area.t + 2, 12), B = Math.min(area.b - 2, m.height - 12);
+    if (R - L < 240 || B - T < 140) { hide(); return; }
+    const sample = $('mapSample'), sr = sample && !sample.hidden ? sample.getBoundingClientRect() : null;
+    const obs = [...top, ...foot, ...gardenPills];
+    if (sr && sr.height) obs.push({ l: sr.left - m.left, r: sr.right - m.left, t: sr.top - m.top, b: sr.bottom - m.top });
+    const eng = App.state.engine, z = view.z, hPill = 22;
+    const weightOf = g => g.items.reduce((sum, it) => sum + (eng.isSoilBed(it.bed) ? 1 : 0.25), 0);
+    const softObs = [];
+    const offscreen = [];
+    for (const g of gardenBoxes.values()) {
+      const sx0 = g.box.x0 * z + view.x, sx1 = g.box.x1 * z + view.x;
+      const sy0 = g.box.y0 * z + view.y, sy1 = g.box.y1 * z + view.y;
+      const ix = Math.max(0, Math.min(sx1, m.width) - Math.max(sx0, 0));
+      const iy = Math.max(0, Math.min(sy1, m.height) - Math.max(sy0, 0));
+      const total = Math.max(1, (sx1 - sx0) * (sy1 - sy0));
+      if ((ix * iy) / total >= 0.20) {
+        softObs.push({ l: sx0 - 4, r: sx1 + 4, t: sy0 - 4, b: sy1 + 4 });
+      } else {
+        offscreen.push({ g, sx0, sx1, sy0, sy1, w: weightOf(g) });
+      }
+    }
+    offscreen.sort((a, b) => b.w - a.w);
+    const mx = (L + R) / 2, my = (T + B) / 2;
+    const placed = [], items = [], perEdge = { left: 0, right: 0, top: 0, bottom: 0 };
+    const overlaps = (a, b, px, py) => a.l < b.r + px && b.l < a.r + px && a.t < b.b + py && b.t < a.b + py;
+    const hardHit = box => obs.some(o => overlaps(box, o, 8, 6)) || placed.some(o => overlaps(box, o, 10, 6));
+    const softHit = box => softObs.some(o => overlaps(box, o, 6, 6));
+    for (const { g, sx0, sx1, sy0, sy1 } of offscreen) {
+      if (items.length >= 4) break;
+      const gx = (sx0 + sx1) / 2, gy = (sy0 + sy1) / 2, dx = gx - mx, dy = gy - my;
+      if (Math.hypot(dx, dy) < 1) continue;
+      const tx = dx > 0 ? (R - mx) / dx : dx < 0 ? (L - mx) / dx : Infinity;
+      const ty = dy > 0 ? (B - my) / dy : dy < 0 ? (T - my) / dy : Infinity;
+      const t = Math.min(tx, ty);
+      const edge = tx <= ty ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
+      if (perEdge[edge] >= 2) continue;
+      const label = fitStr(g.name, 20), wPill = clamp(Math.round(label.length * 6.4 + 30), 62, 168);
+      const px = mx + dx * t, py = my + dy * t;
+      let cleanSpot = null, fallbackSpot = null;
+      if (edge === 'left' || edge === 'right') {
+        const x0 = edge === 'left' ? L : R - wPill;
+        const baseY = clamp(py - hPill / 2, T, B - hPill);
+        for (const off of [0, 30, -30, 60, -60, 96, -96, 132, -132]) {
+          const y0 = clamp(baseY + off, T, B - hPill);
+          const box = { l: x0, r: x0 + wPill, t: y0, b: y0 + hPill };
+          if (hardHit(box)) continue;
+          if (!fallbackSpot) fallbackSpot = { box, pos: y0 };
+          if (!softHit(box)) { cleanSpot = { box, pos: y0 }; break; }
+        }
+      } else {
+        const yCandidates = edge === 'top' ? [16, T] : [B - hPill];
+        const baseX = clamp(px - wPill / 2, L, R - wPill);
+        const step = wPill + 12;
+        for (const y0 of yCandidates) {
+          for (const off of [0, step, -step, step * 2, -step * 2]) {
+            const x0 = clamp(baseX + off, L, R - wPill);
+            const box = { l: x0, r: x0 + wPill, t: y0, b: y0 + hPill };
+            if (hardHit(box)) continue;
+            if (!fallbackSpot) fallbackSpot = { box, pos: x0 };
+            if (!softHit(box)) { cleanSpot = { box, pos: x0 }; break; }
+          }
+          if (cleanSpot) break;
+        }
+      }
+      const spot = cleanSpot || fallbackSpot;
+      if (!spot) continue;
+      placed.push(spot.box);
+      perEdge[edge]++;
+      items.push({ id: g.id, name: g.name, label, edge, pos: spot.pos, rightGap: m.width - R, topY: spot.box.t });
+    }
+    if (!items.length) { hide(); return; }
+    const key = items.map(it => `${it.id}:${it.edge}:${Math.round(it.pos)}:${Math.round(it.rightGap)}:${Math.round(it.topY)}`).join('|');
+    host.hidden = false;
+    if (key === lastEdgeKey) return;
+    lastEdgeKey = key;
+    clear(host);
+    for (const it of items) {
+      const btn = h('button.edge-pill', { type: 'button', title: `Go to ${it.name}`, dataset: { garden: it.id, edge: it.edge } });
+      if (it.edge === 'right') {
+        btn.append(it.label, h('i', { 'aria-hidden': 'true' }, '→'));
+        btn.style.right = `${Math.round(it.rightGap)}px`;
+        btn.style.top = `${Math.round(it.pos)}px`;
+      } else if (it.edge === 'left') {
+        btn.append(h('i', { 'aria-hidden': 'true' }, '←'), it.label);
+        btn.style.left = `${L}px`;
+        btn.style.top = `${Math.round(it.pos)}px`;
+      } else {
+        btn.append(h('i', { 'aria-hidden': 'true' }, it.edge === 'top' ? '↑' : '↓'), it.label);
+        btn.style.left = `${Math.round(it.pos)}px`;
+        btn.style.top = `${Math.round(it.topY)}px`;
+      }
+      host.append(btn);
     }
   }
   /** The view that frames some spaces, with room for the tools above and the legend below. Nothing is moved here. */
@@ -776,17 +894,121 @@
   const SLIVER = 56, MARGIN = 48;   // the narrowest strip of paper left beside the photo; the paper about the whole photo, zoomed all the way out
   /** Take the view somewhere: at once, or eased when the grower asked for it by hand. */
   function go(to, eased) { if (eased) glide(to); else { settle(); view.x = to.x; view.y = to.y; view.z = to.z; applyView(); } }
+  /** Zoom where typical soil beds reach crisp readable label width (~10.5 px) and foot bed numbers are active. */
+  function workingZoom() {
+    const eng = App.state.engine;
+    const soil = [...beds.values()].filter(x => eng.isSoilBed(x.bed));
+    const pool = soil.length ? soil : [...beds.values()];
+    if (!pool.length) return 1;
+    const widths = pool.map(x => Math.min(x.geo.W, x.geo.L)).filter(w => w > 0).sort((a, b) => a - b);
+    const wTyp = widths[Math.floor(widths.length * 0.2)] || widths[0] || 10;
+    return clamp(Math.max(10.5 / Math.max(1, wTyp), 2.75 * feetPerPx), 0.05, 60);
+  }
+  /** The full-farm overview view (every space + settled photo). */
+  function homeView() {
+    const to = framed([...beds.values()], 0.05);
+    return to ? bounded(settlePhoto(noSliver(to))) : null;
+  }
+  /**
+   * Smart working view on open: zooms just far enough that bed labels are readable right away and frames
+   * the densest cluster of complete gardens inside the clear viewport. Compact farms stay at Fit farm.
+   */
+  function workingView(homeAll) {
+    if (!homeAll || !beds.size) return homeAll;
+    const zLabel = workingZoom();
+    if (zLabel <= homeAll.z * 1.12) return homeAll;
+    const rect = $('map').getBoundingClientRect();
+    if (!rect.width || !rect.height) return homeAll;
+    const area = clearArea();
+    const aL = Math.max(12, area.l), aR = Math.min(rect.width - 12, area.r);
+    const aT = Math.max(44, area.t), aB = Math.min(rect.height - 56, area.b);
+    const cw = Math.max(120, aR - aL), ch = Math.max(120, aB - aT);
+    const viewW = cw / zLabel, viewH = ch / zLabel;
+    const cxScreen = (aL + aR) / 2, cyScreen = (aT + aB) / 2 + 6;
+    const eng = App.state.engine;
+    const itemW = it => (eng.isSoilBed(it.bed) ? 1 : 0.25);
+    const gs = [...gardenBoxes.values()].map(g => ({ ...g, w: g.items.reduce((sum, it) => sum + itemW(it), 0) }));
+    if (!gs.length) return homeAll;
+    const cands = [];
+    let sx = 0, sy = 0, sw = 0;
+    for (const g of gs) {
+      const gx = (g.box.x0 + g.box.x1) / 2, gy = (g.box.y0 + g.box.y1) / 2;
+      cands.push([gx, gy]);
+      sx += gx * g.w; sy += gy * g.w; sw += g.w;
+    }
+    if (sw > 0) cands.push([sx / sw, sy / sw]);
+    for (let i = 0; i < gs.length; i++) {
+      for (let j = i + 1; j < gs.length; j++) {
+        const a = gs[i].box, b = gs[j].box;
+        const ux0 = Math.min(a.x0, b.x0), ux1 = Math.max(a.x1, b.x1);
+        const uy0 = Math.min(a.y0, b.y0), uy1 = Math.max(a.y1, b.y1);
+        if ((ux1 - ux0) <= viewW * 0.96 && (uy1 - uy0) <= viewH * 0.94) cands.push([(ux0 + ux1) / 2, (uy0 + uy1) / 2]);
+      }
+    }
+    const padX = viewW * 0.03, padY = viewH * 0.05;
+    let best = null;
+    for (const [cx, cy] of cands) {
+      const x0 = cx - viewW / 2 + padX, x1 = cx + viewW / 2 - padX;
+      const y0 = cy - viewH / 2 + padY, y1 = cy + viewH / 2 - padY;
+      let score = 0;
+      const framedBeds = [];
+      for (const g of gs) {
+        const whole = g.box.x0 >= x0 && g.box.x1 <= x1 && g.box.y0 >= y0 && g.box.y1 <= y1;
+        if (whole) {
+          score += g.w * 1.45 + 1.2;
+          for (const item of g.items) framedBeds.push(item);
+        } else {
+          for (const item of g.items) {
+            if (item.geo.x >= x0 && item.geo.x <= x1 && item.geo.y >= y0 && item.geo.y <= y1) {
+              score += itemW(item) * 0.65;
+              framedBeds.push(item);
+            }
+          }
+        }
+      }
+      if (!best || score > best.score) best = { score, cx, cy, framedBeds };
+    }
+    if (!best) return homeAll;
+    let fx = best.cx, fy = best.cy;
+    if (best.framedBeds.length) {
+      const fb = bounds(best.framedBeds);
+      if ((fb.x1 - fb.x0) <= viewW * 0.96 && (fb.y1 - fb.y0) <= viewH * 0.92) {
+        fx = (fb.x0 + fb.x1) / 2;
+        fy = (fb.y0 + fb.y1) / 2;
+      }
+    }
+    return bounded({ z: zLabel, x: cxScreen - fx * zLabel, y: cyScreen - fy * zLabel });
+  }
   function fit(later, eased) {
     if (later === true) { view.fitted = false; return; }
-    const to = framed([...beds.values()], 0.05);
-    if (!to) return;
-    const home = bounded(settlePhoto(noSliver(to)));
+    const home = homeView();
+    if (!home) return;
     view.home = home.z; view.fitted = true; view.moved = false; returnTo = null;
+    go(workingView(home), eased === true);
+  }
+  function fitFarm(eased) {
+    const home = homeView();
+    if (!home) return;
+    view.home = home.z; view.fitted = true; view.moved = true; returnTo = null;
     go(home, eased === true);
   }
   function fitGarden(id, eased) {
     const to = framed([...beds.values()].filter(x => x.bed.gardenId === id), 0.22, 54);
     if (to) { view.moved = true; returnTo = null; go(to, eased === true); }
+  }
+  /** Glide smoothly to an off-screen garden while holding a steady label-readable zoom. */
+  function panToGarden(id) {
+    const g = gardenBoxes.get(id);
+    if (!g) return;
+    const single = framed(g.items, 0.22, 54);
+    if (!single) return;
+    const zMin = workingZoom();
+    const z = clamp(Math.max(zMin, Math.min(view.z, single.z)), 0.05, 60);
+    const area = clearArea();
+    const cx = (area.l + area.r) / 2, cy = (area.t + area.b) / 2 + 6;
+    const gx = (g.box.x0 + g.box.x1) / 2, gy = (g.box.y0 + g.box.y1) / 2;
+    view.moved = true; returnTo = null;
+    glide(bounded({ z, x: cx - gx * z, y: cy - gy * z }), 320);
   }
   /** Frame some spaces by id: the layout editor brings what is being worked on into view. It never zooms closer than is useful. */
   function fitSpaces(ids, eased, pad = 0.3) {
@@ -1266,7 +1488,7 @@
     const center = () => { const r = svg.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
     $('mapZoomIn').addEventListener('click', () => { view.moved = true; returnTo = null; glide(zoomed(...center(), 1.5), 200); });
     $('mapZoomOut').addEventListener('click', () => { view.moved = true; returnTo = null; glide(zoomed(...center(), 1 / 1.5), 200); });
-    $('mapFit').addEventListener('click', () => fit(false, true));
+    $('mapFit').addEventListener('click', () => fitFarm(true));
     // the photo shown or hidden changes what the map can show: the view is held to it again at once (Codex on #146)
     $('mapPhotoToggle').addEventListener('click', e => { layers.photo = !layers.photo; e.currentTarget.setAttribute('aria-pressed', layers.photo); build(); rebound(false); });
     // "Dim photo" is how this computer likes to see the map, not part of the plan: it is kept in the browser and nowhere else
@@ -1325,7 +1547,7 @@
       if (App.state.ready && cardOnMap()) revealPick();   // a window made larger or smaller keeps what is picked clear of the card
       if (App.state.ready) fitLegend();
     }).observe(svg);
-    $('legendMore').addEventListener('click', () => { legendOpen = !legendOpen; fitLegend(); });
+    $('legendMore').addEventListener('click', () => { legendOpen = !legendOpen; fitLegend(); scheduleLabels(); });
     App.on('plan', () => { $('mapSample').hidden = !App.isSample(); });
     App.on('plan', build);
     // after the map is built again, not before: building draws every bed afresh, and the bed being mixed must keep its outline
@@ -1339,7 +1561,7 @@
     let ghostsStale = false;
     App.on('ghost', () => { if (App.state.view !== 'map') { ghostsStale = true; return; } if (!seasonOn()) paint(); });
     App.on('view', () => { if (App.state.view === 'map' && ghostsStale) { ghostsStale = false; if (!seasonOn()) paint(); } });
-    App.on('sel', () => { paintSelection(); if (App.state.sel) { backDue = false; revealPick(); } else requestAnimationFrame(goBack); });
+    App.on('sel', () => { paintSelection(); scheduleLabels(); if (App.state.sel) { backDue = false; revealPick(); } else requestAnimationFrame(goBack); });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lastPillZ = 0; scheduleLabels(); });
     App.on('view', () => { if (App.state.view === 'map' && backDue && !App.state.sel) requestAnimationFrame(goBack); });
     App.on('view', () => { if (App.state.view === 'map' && !view.fitted) requestAnimationFrame(() => fit()); });
@@ -1352,9 +1574,9 @@
   const toWorld = (cx, cy) => { const rect = $('map').getBoundingClientRect(); return [(cx - rect.left - view.x) / view.z, (cy - rect.top - view.y) / view.z]; };
   /** A map point on the page, measured from the map's own top left corner. */
   const toScreen = (x, y) => [x * view.z + view.x, y * view.z + view.y];
-  function lock(on) { locked = !!on; hideTip(); $('map').classList.toggle('locked', locked); if (!locked) rebound(true); }   // Done in Edit layout: held to the farm again (the reviewer of #146)
+  function lock(on) { locked = !!on; hideTip(); $('map').classList.toggle('locked', locked); if (!locked) rebound(true); scheduleLabels(); }   // Done in Edit layout: held to the farm again (the reviewer of #146)
 
-  root.LRFMap = { init, targetAt, showDrop, fit, fitGarden, revealBed, repaint: () => paint(), chosen, wholeSeason: on => { if (on !== undefined) setWholeSeason(on); return seasonOn(); }, seasonOf,
+  root.LRFMap = { init, targetAt, showDrop, fit, fitFarm, fitGarden, panToGarden, revealBed, repaint: () => paint(), chosen, wholeSeason: on => { if (on !== undefined) setWholeSeason(on); return seasonOn(); }, seasonOf,
     lock, watch: fn => { watchers.push(fn); }, shapeOf, spaces: () => [...beds.keys()], element: id => (beds.get(id) || {}).g || null, toWorld, toScreen, nearest, fitSpaces,
     zoom: () => view.z, view: () => ({ x: view.x, y: view.y, z: view.z }), feetPerPx: () => feetPerPx, seatsOf: bedId => { const item = beds.get(bedId); return item && item.geo.cells ? seatsOf(item.bed, item.geo.cells.count) : new Map(); },
     cellsOf: bedId => { const item = beds.get(bedId); return item ? item.geo.cells : null; }, groundOf };
