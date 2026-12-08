@@ -328,16 +328,17 @@
             group.append(c.round ? s('circle', { ...attrs, cx: x + c.w / 2, cy: y + c.l / 2, r: c.w * 0.46 }) : s('rect', { ...attrs, x: x + c.w * 0.04, y: y + c.l * 0.04, width: c.w * 0.92, height: c.l * 0.92, rx: c.w * 0.08 }));
           }
           fills.append(group);
-          if (runs.length === 1) item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: '', dark, w: geo.W, l: geo.L, cx: 0, cy: 0, along: geo.L >= geo.W });
+          const singleVar = run.varieties.size === 1 ? [...run.varieties][0] : '';
+          if (runs.length === 1) item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: singleVar, color, dark, w: geo.W, l: geo.L, cx: 0, cy: 0, along: geo.L >= geo.W });
           else {
             const lr = longestRun(idxs, c.columns, c);
             if (lr && lr.n >= 2) {
               if (lr.dir === 'row') {
                 const w = lr.px;
-                item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: '', dark, w, l: c.l, cx: -geo.W / 2 + lr.c0 * (c.w + c.gap) + w / 2, cy: -geo.L / 2 + lr.row * (c.l + c.gap) + c.l / 2, along: false });
+                item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: '', color, dark, w, l: c.l, cx: -geo.W / 2 + lr.c0 * (c.w + c.gap) + w / 2, cy: -geo.L / 2 + lr.row * (c.l + c.gap) + c.l / 2, along: false });
               } else {
                 const l = lr.px;
-                item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: '', dark, w: c.w, l, cx: -geo.W / 2 + lr.col * (c.w + c.gap) + c.w / 2, cy: -geo.L / 2 + lr.r0 * (c.l + c.gap) + l / 2, along: true });
+                item.parts.push({ id: `season-${k}`, crop, shortCrop, variety: '', color, dark, w: c.w, l, cx: -geo.W / 2 + lr.col * (c.w + c.gap) + c.w / 2, cy: -geo.L / 2 + lr.r0 * (c.l + c.gap) + l / 2, along: true });
               }
             }
           }
@@ -407,15 +408,15 @@
           }
           fills.append(group); used += mine.length;
           const run = longestRun(mine, c.columns, c);
-          if (mine.length >= c.count) item.parts.push({ id, crop, shortCrop, variety, dark, w: geo.W, l: geo.L, cx: 0, cy: 0, along: geo.L >= geo.W });
+          if (mine.length >= c.count) item.parts.push({ id, crop, shortCrop, variety, color: fill, dark, w: geo.W, l: geo.L, cx: 0, cy: 0, along: geo.L >= geo.W });
           else if (run) {
             // its name goes on the longest contiguous run of its containers (horizontal row or vertical column)
             if (run.dir === 'row') {
               const w = run.px;
-              item.parts.push({ id, crop, shortCrop, variety, dark, w, l: c.l, cx: -geo.W / 2 + run.c0 * (c.w + c.gap) + w / 2, cy: -geo.L / 2 + run.row * (c.l + c.gap) + c.l / 2, along: false });
+              item.parts.push({ id, crop, shortCrop, variety, color: fill, dark, w, l: c.l, cx: -geo.W / 2 + run.c0 * (c.w + c.gap) + w / 2, cy: -geo.L / 2 + run.row * (c.l + c.gap) + c.l / 2, along: false });
             } else {
               const l = run.px;
-              item.parts.push({ id, crop, shortCrop, variety, dark, w: c.w, l, cx: -geo.W / 2 + run.col * (c.w + c.gap) + c.w / 2, cy: -geo.L / 2 + run.r0 * (c.l + c.gap) + l / 2, along: true });
+              item.parts.push({ id, crop, shortCrop, variety, color: fill, dark, w: c.w, l, cx: -geo.W / 2 + run.col * (c.w + c.gap) + c.w / 2, cy: -geo.L / 2 + run.r0 * (c.l + c.gap) + l / 2, along: true });
             }
           }
           continue;
@@ -610,13 +611,14 @@
     const labelState = `${z}|${layers.labels ? 1 : 0}|${tagsOn ? 1 : 0}|${paintGen}`;
     if (labelState !== lastLabelState) {
       lastLabelState = labelState;
-      for (const { geo, parts, tag, planted: holds, lensEl } of beds.values()) {
+      for (const { bed, geo, parts, tag, planted: holds, lensEl } of beds.values()) {
         const planted = holds || !!lensEl;   // in another lens than Crop the space's figure stands in it, and its number at its foot
         for (const part of parts) {
           const along = (part.along ? part.l : part.w) * z, across = (part.along ? part.w : part.l) * z;
           const show = layers.labels && ((across >= 8.2 && along >= 22) || (tagsOn && across >= 7.2 && along >= 42));
           part._shown = show;
           if (!show) {
+            part._varShown = false;
             if (part._k !== '0') { part.el.style.display = 'none'; part._k = '0'; }
             continue;
           }
@@ -644,6 +646,7 @@
             line1 = base;
             modeKey = `1|${pxKey}|${line1}`;
           }
+          part._varShown = !!line2;
           if (part._k !== modeKey) {
             part._k = modeKey;
             part.el.style.display = '';
@@ -660,8 +663,10 @@
           }
         }
         // Consistent bed numbers: aligned along one clean foot baseline once zoomed in (empty & planted alike); centered inside empty beds far out.
-        const foot = geo.shape !== 'circle' && geo.W * z >= 10 && tagsOn;
-        const center = !foot && !planted && Math.min(geo.W, geo.L) * z >= 11;
+        // Long text names on narrow container strips (e.g. "Cane pots A") stay off the pots so they never collide across plantings.
+        const longCellTag = geo.shape === 'cells' && String(bed.bed || '').length > 4 && Math.min(geo.W, geo.L) * z < 26;
+        const foot = geo.shape !== 'circle' && !longCellTag && geo.W * z >= 10 && tagsOn;
+        const center = !foot && !longCellTag && !planted && Math.min(geo.W, geo.L) * z >= 11;
         const fits = foot || center;
         tag.style.display = layers.labels && fits ? '' : 'none';
         if (fits) tag.setAttribute('transform', foot ? `translate(0 ${geo.L / 2 + 8.5 / z}) rotate(${-geo.rot})` : `rotate(${-geo.rot})`);
@@ -849,9 +854,9 @@
     return notesEl;
   }
   /**
-   * Strictly limited local micro-callouts: at working zoom or closer, when only a small handful (1..6) of visible
-   * soil beds have short/narrow sections whose text cannot fit inside the bed, place a whisper-quiet tag right
-   * beside the bed in open lawn—never overlapping another bed, never active at Fit farm or when zoomed too far out.
+   * Strictly limited local micro-callouts: at working zoom or closer, places whisper-quiet local tags right beside
+   * short beds, narrow container strips (e.g. potted berry varieties), or dense blocks whose crop or variety name
+   * could not fit natively—strictly avoiding every bed, never active at Fit farm or when zoomed out too far.
    */
   function updateNotes(gardenPills = [], edgeBoxes = []) {
     const host = ensureNotes();
@@ -864,7 +869,7 @@
     const area = clearArea();
     const L = 12, R = m.width - 12, T = Math.max(area.t + 2, 12), B = Math.min(area.b - 2, m.height - 12);
     const eng = App.state.engine, z = view.z;
-    const bedRects = [], missingBeds = [];
+    const bedRects = [], visible = [], cropByGarden = new Map();
     for (const item of beds.values()) {
       const { bed, geo, g, parts } = item;
       const pts = corners(geo);
@@ -875,30 +880,75 @@
       }
       if (bx1 < -20 || bx0 > m.width + 20 || by1 < -20 || by0 > m.height + 20) continue;
       bedRects.push({ l: bx0, r: bx1, t: by0, b: by1 });
-      if (!eng.isSoilBed(bed) || !parts.length || g.classList.contains('dim')) continue;
-      const hiddenAll = parts.filter(p => !p._shown);
-      if (!hiddenAll.length) continue;
-      const shownSet = new Set(parts.filter(p => p._shown).map(p => p.shortCrop || p.crop).filter(Boolean));
-      const hiddenParts = hiddenAll.filter(p => !shownSet.has(p.shortCrop || p.crop));
-      if (!hiddenParts.length) continue;
+      const isSoil = eng.isSoilBed(bed), isCt = eng.isCt(bed);
+      if ((!isSoil && !isCt) || !parts.length || g.classList.contains('dim')) continue;
       const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
       if (cx < L || cx > R || cy < T || cy > B) continue;
+      visible.push({ item, isSoil, isCt, bx0, bx1, by0, by1 });
+      const seen = new Set();
+      for (const p of parts) {
+        const nm = p.shortCrop || p.crop;
+        if (!nm || seen.has(nm)) continue;
+        seen.add(nm);
+        const key = `${bed.gardenId}|${nm}`;
+        cropByGarden.set(key, (cropByGarden.get(key) || 0) + 1);
+      }
+    }
+    const candidates = [];
+    let unlabeledCount = 0;
+    for (const { item, isCt, bx0, bx1, by0, by1 } of visible) {
+      const { bed, geo, parts } = item;
+      const shownParts = parts.filter(p => p._shown);
+      const hiddenAll = parts.filter(p => !p._shown);
+      const shownCrops = new Set(shownParts.map(p => p.shortCrop || p.crop).filter(Boolean));
+      const hiddenNovel = hiddenAll.filter(p => !shownCrops.has(p.shortCrop || p.crop));
+      const varMissing = shownParts.filter(p => p.variety && !p._varShown);
+      const shortBed = Math.max(geo.W, geo.L) * z < 72;
+      let target = null, priority = 1, main = '', sub = '', full = '';
+      if (hiddenNovel.length) {
+        unlabeledCount++;
+        target = hiddenNovel; priority = 0;
+        const uniqCrops = [], uniqFull = [];
+        for (const p of hiddenNovel) {
+          const nm = p.shortCrop || p.crop;
+          if (nm && !uniqCrops.includes(nm)) uniqCrops.push(nm);
+          const fl = p.variety ? `${nm} · ${p.variety}` : nm;
+          if (fl && !uniqFull.includes(fl)) uniqFull.push(fl);
+        }
+        if (uniqCrops.length === 1 && hiddenNovel[0].variety && uniqFull.length === 1) {
+          main = fitStr(uniqCrops[0], 14); sub = fitStr(hiddenNovel[0].variety, 14);
+        } else {
+          main = fitStr(uniqCrops.length <= 2 ? uniqCrops.join(' · ') : `${uniqCrops[0]} · ${uniqCrops[1]} +${uniqCrops.length - 2}`, 24);
+        }
+        full = uniqFull.slice(0, 4).join(', ');
+      } else if (varMissing.length) {
+        const sameCropInGarden = varMissing.some(p => (cropByGarden.get(`${bed.gardenId}|${p.shortCrop || p.crop}`) || 0) >= 2);
+        if (!isCt && !sameCropInGarden && !shortBed) continue;
+        target = varMissing; priority = isCt ? 0 : 1;
+        const p0 = varMissing[0], nm = p0.shortCrop || p0.crop;
+        const uniqVars = [];
+        for (const p of varMissing) if (p.variety && !uniqVars.includes(p.variety)) uniqVars.push(p.variety);
+        if (isCt && uniqVars.length === 1) {
+          main = fitStr(nm, 14); sub = fitStr(uniqVars[0], 14);
+          full = `${nm} · ${uniqVars[0]}`;
+        } else {
+          main = fitStr(uniqVars.length <= 2 ? uniqVars.join(' · ') : `${uniqVars[0]} +${uniqVars.length - 1}`, 22);
+          full = `${nm}: ${uniqVars.join(', ')}`;
+        }
+      }
+      if (!target || !main) continue;
       const rad = geo.rot * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
       let ax = 0, ay = 0;
-      const names = [];
-      for (const p of hiddenParts) {
+      for (const p of target) {
         const wx = geo.x + p.cx * cos - p.cy * sin, wy = geo.y + p.cx * sin + p.cy * cos;
         ax += wx * z + view.x; ay += wy * z + view.y;
-        const nm = p.shortCrop || p.crop;
-        if (nm && !names.includes(nm)) names.push(nm);
       }
-      if (!names.length) continue;
-      ax /= hiddenParts.length; ay /= hiddenParts.length;
-      const text = fitStr(names.length <= 2 ? names.join(' · ') : `${names[0]} +${names.length - 1}`, 22);
-      const pid = hiddenParts.length === 1 && !String(hiddenParts[0].id || '').startsWith('season-') ? hiddenParts[0].id : '';
-      missingBeds.push({ bedId: bed.id, pid, text, full: names.join(', '), color: hiddenParts[0].color || 'var(--ink)', ax, ay, bx0, bx1, by0, by1 });
+      ax /= target.length; ay /= target.length;
+      const pid = target.length === 1 && !String(target[0].id || '').startsWith('season-') ? target[0].id : '';
+      candidates.push({ bedId: bed.id, pid, priority, main, sub, full, color: target[0].color || 'var(--ink)', ax, ay, bx0, bx1, by0, by1 });
     }
-    if (!missingBeds.length || missingBeds.length > 6) { hide(); return; }
+    if (!candidates.length || (unlabeledCount > 8 && unlabeledCount > visible.length * 0.45)) { hide(); return; }
+    candidates.sort((a, b) => a.priority - b.priority || a.ay - b.ay);
     const sample = $('mapSample'), sr = sample && !sample.hidden ? sample.getBoundingClientRect() : null;
     const uiObs = [...top, ...foot, ...gardenPills, ...edgeBoxes];
     if (sr && sr.height) uiObs.push({ l: sr.left - m.left, r: sr.right - m.left, t: sr.top - m.top, b: sr.bottom - m.top });
@@ -908,18 +958,20 @@
       uiObs.some(o => overlaps(box, o, 6, 4)) ||
       bedRects.some(o => overlaps(box, o, 4, 4)) ||
       placedNotes.some(o => overlaps(box, o, 6, 4));
-    for (const mb of missingBeds) {
-      const wNote = clamp(Math.round(mb.text.length * 6.0 + 20), 44, 156);
+    for (const mb of candidates) {
+      if (items.length >= 8) break;
+      const totalChars = mb.main.length + (mb.sub ? 3 + mb.sub.length : 0);
+      const wNote = clamp(Math.round(totalChars * 5.9 + 20), 44, 178);
       const sides = [
-        { k: 'r', d: Math.abs(mb.bx1 - mb.ax) },
         { k: 'l', d: Math.abs(mb.ax - mb.bx0) },
+        { k: 'r', d: Math.abs(mb.bx1 - mb.ax) },
         { k: 't', d: Math.abs(mb.ay - mb.by0) },
         { k: 'b', d: Math.abs(mb.by1 - mb.ay) }
       ].sort((a, b) => a.d - b.d);
       let spot = null;
-      for (const reach of [14, 26]) {
+      for (const reach of [14, 24]) {
         for (const { k } of sides) {
-          for (const off of [0, 18, -18]) {
+          for (const off of [0, 20, -20, 40, -40]) {
             let x0, y0, sx, sy, ex, ey;
             if (k === 'r') {
               x0 = mb.bx1 + reach; y0 = mb.ay - hNote / 2 + off;
@@ -946,7 +998,7 @@
       items.push({ ...mb, ...spot });
     }
     if (!items.length) { hide(); return; }
-    const key = items.map(it => `${it.bedId}:${it.text}:${Math.round(it.box.l)},${Math.round(it.box.t)}:${Math.round(it.sx)},${Math.round(it.sy)}`).join('|');
+    const key = items.map(it => `${it.bedId}:${it.main}|${it.sub}:${Math.round(it.box.l)},${Math.round(it.box.t)}:${Math.round(it.sx)},${Math.round(it.sy)}`).join('|');
     host.hidden = false;
     if (key === lastNoteKey) return;
     lastNoteKey = key;
@@ -959,7 +1011,8 @@
       );
       const btn = h('button.note-pill', { type: 'button', title: it.full, dataset: { bed: it.bedId, planting: it.pid } },
         h('i', { style: { background: it.color } }),
-        h('span', it.text));
+        h('span', it.main),
+        it.sub ? h('span.note-var', `· ${it.sub}`) : null);
       btn.style.left = `${Math.round(it.box.l)}px`;
       btn.style.top = `${Math.round(it.box.t)}px`;
       host.append(btn);
