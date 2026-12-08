@@ -900,26 +900,24 @@
       const { bed, geo, parts } = item;
       const shownParts = parts.filter(p => p._shown);
       const hiddenAll = parts.filter(p => !p._shown);
-      const shownCrops = new Set(shownParts.map(p => p.shortCrop || p.crop).filter(Boolean));
-      const hiddenNovel = hiddenAll.filter(p => !shownCrops.has(p.shortCrop || p.crop));
+      const hiddenNovel = hiddenAll.filter(p => !shownParts.some(s => (s.shortCrop || s.crop) === (p.shortCrop || p.crop) && (!p.variety || s.variety === p.variety)));
       const varMissing = shownParts.filter(p => p.variety && !p._varShown);
       const shortBed = Math.max(geo.W, geo.L) * z < 72;
-      let target = null, priority = 1, main = '', sub = '', full = '';
+      let target = null, priority = 1, text = '', full = '';
       if (hiddenNovel.length) {
         unlabeledCount++;
         target = hiddenNovel; priority = 0;
-        const uniqCrops = [], uniqFull = [];
+        const uniqLabels = [], uniqCrops = [], uniqFull = [];
         for (const p of hiddenNovel) {
           const nm = p.shortCrop || p.crop;
           if (nm && !uniqCrops.includes(nm)) uniqCrops.push(nm);
+          const lbl = p.variety || nm;
+          if (lbl && !uniqLabels.includes(lbl)) uniqLabels.push(lbl);
           const fl = p.variety ? `${nm} · ${p.variety}` : nm;
           if (fl && !uniqFull.includes(fl)) uniqFull.push(fl);
         }
-        if (uniqCrops.length === 1 && hiddenNovel[0].variety && uniqFull.length === 1) {
-          main = fitStr(uniqCrops[0], 14); sub = fitStr(hiddenNovel[0].variety, 14);
-        } else {
-          main = fitStr(uniqCrops.length <= 2 ? uniqCrops.join(' · ') : `${uniqCrops[0]} · ${uniqCrops[1]} +${uniqCrops.length - 2}`, 24);
-        }
+        const list = uniqCrops.length <= 2 ? uniqLabels : uniqCrops;
+        text = fitStr(list.length <= 2 ? list.join(' · ') : `${list[0]} · ${list[1]} +${list.length - 2}`, 24);
         full = uniqFull.slice(0, 4).join(', ');
       } else if (varMissing.length) {
         const sameCropInGarden = varMissing.some(p => (cropByGarden.get(`${bed.gardenId}|${p.shortCrop || p.crop}`) || 0) >= 2);
@@ -928,15 +926,10 @@
         const p0 = varMissing[0], nm = p0.shortCrop || p0.crop;
         const uniqVars = [];
         for (const p of varMissing) if (p.variety && !uniqVars.includes(p.variety)) uniqVars.push(p.variety);
-        if (isCt && uniqVars.length === 1) {
-          main = fitStr(nm, 14); sub = fitStr(uniqVars[0], 14);
-          full = `${nm} · ${uniqVars[0]}`;
-        } else {
-          main = fitStr(uniqVars.length <= 2 ? uniqVars.join(' · ') : `${uniqVars[0]} +${uniqVars.length - 1}`, 22);
-          full = `${nm}: ${uniqVars.join(', ')}`;
-        }
+        text = fitStr(uniqVars.length <= 2 ? uniqVars.join(' · ') : `${uniqVars[0]} +${uniqVars.length - 1}`, 24);
+        full = `${nm} · ${uniqVars.join(', ')}`;
       }
-      if (!target || !main) continue;
+      if (!target || !text) continue;
       const rad = geo.rot * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
       let ax = 0, ay = 0;
       for (const p of target) {
@@ -945,7 +938,7 @@
       }
       ax /= target.length; ay /= target.length;
       const pid = target.length === 1 && !String(target[0].id || '').startsWith('season-') ? target[0].id : '';
-      candidates.push({ bedId: bed.id, pid, priority, main, sub, full, color: target[0].color || 'var(--ink)', ax, ay, bx0, bx1, by0, by1 });
+      candidates.push({ bedId: bed.id, pid, priority, text, full, color: target[0].color || 'var(--ink)', ax, ay, bx0, bx1, by0, by1 });
     }
     if (!candidates.length || (unlabeledCount > 8 && unlabeledCount > visible.length * 0.45)) { hide(); return; }
     candidates.sort((a, b) => a.priority - b.priority || a.ay - b.ay);
@@ -960,8 +953,7 @@
       placedNotes.some(o => overlaps(box, o, 6, 4));
     for (const mb of candidates) {
       if (items.length >= 8) break;
-      const totalChars = mb.main.length + (mb.sub ? 3 + mb.sub.length : 0);
-      const wNote = clamp(Math.round(totalChars * 5.9 + 20), 44, 178);
+      const wNote = clamp(Math.round(mb.text.length * 6.0 + 20), 44, 168);
       const sides = [
         { k: 'l', d: Math.abs(mb.ax - mb.bx0) },
         { k: 'r', d: Math.abs(mb.bx1 - mb.ax) },
@@ -998,7 +990,7 @@
       items.push({ ...mb, ...spot });
     }
     if (!items.length) { hide(); return; }
-    const key = items.map(it => `${it.bedId}:${it.main}|${it.sub}:${Math.round(it.box.l)},${Math.round(it.box.t)}:${Math.round(it.sx)},${Math.round(it.sy)}`).join('|');
+    const key = items.map(it => `${it.bedId}:${it.text}:${Math.round(it.box.l)},${Math.round(it.box.t)}:${Math.round(it.sx)},${Math.round(it.sy)}`).join('|');
     host.hidden = false;
     if (key === lastNoteKey) return;
     lastNoteKey = key;
@@ -1011,8 +1003,7 @@
       );
       const btn = h('button.note-pill', { type: 'button', title: it.full, dataset: { bed: it.bedId, planting: it.pid } },
         h('i', { style: { background: it.color } }),
-        h('span', it.main),
-        it.sub ? h('span.note-var', `· ${it.sub}`) : null);
+        h('span', it.text));
       btn.style.left = `${Math.round(it.box.l)}px`;
       btn.style.top = `${Math.round(it.box.t)}px`;
       host.append(btn);
