@@ -488,9 +488,11 @@ td select { padding-left: 6px; background-position: right 6px center; min-height
 /* ── 9. the look lab (preview only): flip between today's look and this one, and turn four dials ── */
 .lab-btn { position: fixed; right: 16px; bottom: 16px; z-index: 90; height: 36px; padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: #13241c; color: #fff; font: 600 13px "Instrument Sans", system-ui, sans-serif; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgb(19 36 28 / 0.3), 0 12px 28px -8px rgb(19 36 28 / 0.5); cursor: pointer; }
 .lab-btn i { width: 8px; height: 8px; border-radius: 50%; background: #e4521b; }
-body[data-view="map"] .lab-btn, body[data-view="timeline"] .lab-btn { bottom: 112px; }
+body[data-view="map"] .lab-btn { bottom: 168px; }
+body[data-view="timeline"] .lab-btn { bottom: 118px; }
 .lab { position: fixed; inset: auto 16px 62px auto; margin: 0; z-index: 91; width: 300px; padding: 16px; border: 0; border-radius: 18px; background: #fff; color: #13241c; font: 500 13px/1.35 "Instrument Sans", system-ui, sans-serif; box-shadow: 0 0 0 1px rgb(19 36 28 / 0.08), 0 12px 24px -6px rgb(19 36 28 / 0.18), 0 36px 72px -18px rgb(19 36 28 / 0.4); }
-body[data-view="map"] .lab, body[data-view="timeline"] .lab { bottom: 158px; }
+body[data-view="map"] .lab { bottom: 214px; }
+body[data-view="timeline"] .lab { bottom: 164px; }
 .lab h4 { margin: 0 0 2px; font: 700 16px/1.2 "Instrument Sans", system-ui, sans-serif; letter-spacing: -0.02em; }
 .lab p { margin: 0 0 12px; color: #647069; }
 .lab .lab-flip { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: 10px; background: rgb(19 36 28 / 0.07); margin-bottom: 14px; }
@@ -545,7 +547,7 @@ body[data-view="map"]:has(#map:not(.on-photo)) { background: oklch(0.86 0.035 14
 .bn-pools, .bn-facts { max-width: none; }
 
 /* the tabs stand over the page they open */
-@media (min-width: 1400px) {
+@media (min-width: 1500px) {
   .top .views { position: absolute; left: 50%; translate: -50% 0; }
 }
 
