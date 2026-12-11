@@ -702,4 +702,11 @@ body.phone :is(.tk-mode, .tk-tabs) { padding: 1px; }
 .lib-row.wait-row > .thumb { width: 40px !important; height: 40px !important; }
 /* Assumptions' tools keep to one line in the frame on a laptop: the search box gives way first */
 .view-assume[data-mode="harvest"][data-way="card"] #asSearch { flex-basis: 160px; }
+/* on a short window (a laptop of 840 or less) the header and the sheet stand closer to the top, so that a crop's card in
+   Assumptions shows its last row above its bar */
+@media (max-height: 860px) {
+  .top { margin-top: var(--space-4); }
+  .view-assume, .view-seeds, .view-trays, .view-harvest, .view-succession { margin-top: var(--space-4); }
+  .view-assume[data-way="card"] .as-wrap { padding-top: var(--space-4); }
+}
 }
