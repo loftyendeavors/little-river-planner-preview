@@ -4,3 +4,25 @@
 .save-menu .save-state::after { content: "Preview: not saved"; font: 600 13px "Instrument Sans", system-ui, sans-serif; color: #b83a0b; }
 #saveSaid::before { content: "This is the look preview. It opened a copy of your plan as it stood when this page was loaded. Nothing you change here is kept, and your plan is not touched."; display: block; font: 600 13px/1.35 "Instrument Sans", system-ui, sans-serif; color: #13241c; padding-bottom: 6px; }
 #syncBtn, #firstCloud, #firstFolder, #folderMenu { display: none !important; }
+
+/* ── 9. the look lab (preview only): flip between today's look and this one, and turn four dials ── */
+.lab-btn { position: fixed; right: 16px; bottom: 16px; z-index: 90; height: 36px; padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: #13241c; color: #fff; font: 600 13px "Instrument Sans", system-ui, sans-serif; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgb(19 36 28 / 0.3), 0 12px 28px -8px rgb(19 36 28 / 0.5); cursor: pointer; }
+.lab-btn i { width: 8px; height: 8px; border-radius: 50%; background: #e4521b; }
+body[data-view="map"] .lab-btn { bottom: 172px; }
+body[data-view="timeline"] .lab-btn { bottom: 118px; }
+.lab { position: fixed; inset: auto 16px 62px auto; margin: 0; z-index: 91; width: 300px; padding: 16px; border: 0; border-radius: 18px; background: #fff; color: #13241c; font: 500 13px/1.35 "Instrument Sans", system-ui, sans-serif; box-shadow: 0 0 0 1px rgb(19 36 28 / 0.08), 0 12px 24px -6px rgb(19 36 28 / 0.18), 0 36px 72px -18px rgb(19 36 28 / 0.4); }
+body[data-view="map"] .lab { bottom: 214px; }
+body[data-view="timeline"] .lab { bottom: 164px; }
+.lab h4 { margin: 0 0 2px; font: 700 16px/1.2 "Instrument Sans", system-ui, sans-serif; letter-spacing: -0.02em; }
+.lab p { margin: 0 0 12px; color: #647069; }
+.lab .lab-flip { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: 10px; background: rgb(19 36 28 / 0.07); margin-bottom: 14px; }
+.lab .lab-flip button { height: 30px; border: 0; border-radius: 7px; background: none; font: 600 13px "Instrument Sans", system-ui, sans-serif; color: #36453d; cursor: pointer; }
+.lab .lab-flip button[aria-pressed="true"] { background: #fff; color: #13241c; box-shadow: 0 1px 2px rgb(19 36 28 / 0.18); }
+.lab label { display: grid; grid-template-columns: 86px 1fr 34px; align-items: center; gap: 8px; margin: 7px 0; color: #36453d; }
+.lab label output { text-align: right; font-variant-numeric: tabular-nums; color: #647069; }
+.lab input[type="range"] { width: 100%; accent-color: #13241c; }
+.lab .lab-foot { display: flex; gap: 8px; margin-top: 12px; }
+.lab .lab-foot button { flex: 1; height: 32px; border: 0; border-radius: 9px; background: #fff; box-shadow: 0 0 0 1px rgb(19 36 28 / 0.14); font: 600 13px "Instrument Sans", system-ui, sans-serif; color: #13241c; cursor: pointer; }
+.lab .lab-foot button.main { background: #13241c; color: #fff; box-shadow: none; }
+.lab kbd { font: 600 11px ui-monospace, Menlo, Consolas, monospace; padding: 1px 5px; border-radius: 5px; background: rgb(19 36 28 / 0.08); }
+
