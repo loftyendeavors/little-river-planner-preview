@@ -624,13 +624,18 @@ dialog, .dialog { border-radius: var(--corner-20); }
   .sw-wrap > * { grid-column: 1; }
   .sw-wrap > .tk-top, .sw-wrap > .tk-week { grid-column: 1 / -1; }
   .sw-wrap > .tk-upcoming { grid-column: 2; grid-row: 3 / span 3; }
-  .tk-up-row, .tk-upcoming > header { grid-template-columns: 132px minmax(0, 1fr) minmax(0, 1fr) 14px; column-gap: var(--space-16); }
+  /* beside the day's lists a coming week is two lines: its dates, then the nursery and the field side by side */
+  .tk-up-row, .tk-upcoming > header { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 14px; column-gap: var(--space-16); row-gap: 6px; }
+  .tk-up-row > .tk-up-wk { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 8px; }
+  .tk-up-row > svg { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  .tk-upcoming > header > span:first-of-type { grid-column: 1; }
+  .tk-upcoming > header > i { display: none; }
   #wfWrap { display: block; columns: 2; column-gap: var(--space-24); }
   #wfWrap > * { break-inside: avoid; margin-bottom: var(--space-20, 20px); }
   #wfWrap > :not(.wf-board) { column-span: all; }
 }
 @container page (min-width: 1500px) {
-  .tr-wrap[data-tab="supplies"] { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); column-gap: var(--space-24); align-items: start; align-content: start; }
+  .view-trays > .tr-wrap[data-tab="supplies"] { display: grid !important; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); column-gap: var(--space-24); align-items: start; align-content: start; }
   .tr-wrap[data-tab="supplies"] > * { grid-column: 1 / -1; }
   .tr-wrap[data-tab="supplies"] > .bn-sup { grid-column: 1; }
   .tr-wrap[data-tab="supplies"] > .wf-block { grid-column: 2; }
@@ -657,3 +662,7 @@ dialog, .dialog { border-radius: var(--corner-20); }
 .as.ah .yc-hw { padding: 2px; gap: 0; }
 .as.ah .yc-hw button { padding: 0 8px; }
 .as.ah .yc-hw-n { padding-right: 6px; gap: 2px; }
+/* a demand plan's name is its heading: it reads as one, and is a box only when you go to change it */
+.tr-plan-head input[type="text"], .tr-plan-head input:not([type]) { border-color: transparent; box-shadow: none; background: none; font: 700 18px/1.2 var(--display); letter-spacing: -0.022em; padding-left: 0; }
+.tr-plan-head input[type="text"]:hover, .tr-plan-head input:not([type]):hover, .tr-plan-head input:focus { box-shadow: inset 0 0 0 1px var(--line); padding-left: 8px; }
+.tr-plan-head select { width: auto; max-width: 260px; padding-right: 30px; text-overflow: ellipsis; }
