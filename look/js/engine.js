@@ -1,0 +1,1743 @@
+/* Little River Farm Planner — planning engine.
+ *
+ * Pure functions over a plan. A plan is read in the record shapes a full
+ * backup holds (schema v3), so a backup loads without transformation.
+ *
+ * No DOM and no storage in this file. It runs in the browser and in Node.
+ *
+ *   const engine = LRFEngine.create(plan, LRFLibrary);
+ *   engine.calc(planting)          -> dates, plant counts, occupancy
+ *   engine.cropsAt(bedId, date)    -> what stands in a bed on a date
+ *   engine.fit(draftPlanting)      -> does a proposed planting fit?
+ *
+ * An engine is a snapshot: build a new one after the plan changes.
+ */
+(function (root, factory) {
+  const node = typeof module === 'object' && module.exports, api = factory(node ? require('./sowing.js') : root.LRFSowing);
+  if (node) module.exports = api; else root.LRFEngine = api;
+})(typeof self !== 'undefined' ? self : this, function (Sow) {
+  'use strict';
+
+  // ───────────────────────── calendar-day helpers ─────────────────────────
+  // Farm dates are calendar days in local time, never UTC timestamps.
+  const pad = n => String(n).padStart(2, '0');
+  const validDate = d => d instanceof Date && Number.isFinite(d.getTime());
+  const d2s = d => validDate(d) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : '';
+  const s2d = s => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return new Date(NaN);
+    const y = +m[1], mo = +m[2], day = +m[3], d = new Date(y, mo - 1, day);
+    return y >= 100 && d.getFullYear() === y && d.getMonth() === mo - 1 && d.getDate() === day ? d : new Date(NaN);
+  };
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const serial = d => { d = new Date(d); return validDate(d) ? Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000 : NaN; };
+  const dayDiff = (a, b) => serial(a) - serial(b);
+  const yearLen = y => (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 366 : 365;
+  const validMonthDay = s => /^\d{2}-\d{2}$/.test(String(s || '')) && validDate(s2d('2000-' + s));
+  const monthDayDate = (year, md) => validMonthDay(md) ? s2d(`${year}-${md === '02-29' && yearLen(year) === 365 ? '02-28' : md}`) : null;
+  const minDate = list => new Date(Math.min(...list));
+  const maxDate = list => new Date(Math.max(...list));
+
+  const finite = (v, fallback = 0) => v !== null && v !== '' && Number.isFinite(+v) ? +v : fallback;
+  const positive = (v, fallback = 1) => finite(v) > 0 ? +v : fallback;
+  const nonNegative = (v, fallback = 0) => finite(v, fallback) >= 0 ? finite(v, fallback) : fallback;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
+  const deepCopy = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+
+  /** Whole rows per bed: null = follow spacing, NaN = invalid entry. */
+  function rowsPerBedValue(value) {
+    if (value == null || value === '' || (typeof value === 'string' && !value.trim())) return null;
+    if (typeof value !== 'number' && typeof value !== 'string') return NaN;
+    const n = +value;
+    return Number.isSafeInteger(n) && n >= 1 && n <= 1000 ? n : NaN;
+  }
+
+  const DONE_KINDS = ['sow', 'potup', 'harden', 'amend', 'field', 'move', 'sidedress', 'harvest', 'care', 'flip'];
+  const VARIETY_ENV_FIELDS = ['inRow', 'rowSp', 'rowsPerBed', 'dtm', 'gh', 'hw'];
+
+  /** The three places a crop's days can start, and how many days a transplant saves on a figure for seed sown in place. */
+  const STARTS = ['transplant', 'seed', 'direct'], START_LESS = 14;
+  /** Days in the bed, from a figure that starts at `basis`. */
+  function inBed(figure, basis, method, nursery, less) {
+    if (method !== 'TP' || (basis !== 'seed' && basis !== 'direct')) return { days: figure, off: 0, conversion: 'none' };
+    const off = Math.max(0, Math.round(basis === 'direct' ? less : nursery));
+    return { days: figure - off, off, conversion: basis === 'direct' ? 'direct-less' : 'seed-minus-nursery' };
+  }
+  /** Does a catalog's maturity clock start at sowing or at transplanting? */
+  function basisFromText(text) {
+    const s = String(text || '').toLowerCase();
+    const seed = /(?:from|after)\s+(?:the\s+)?(?:date\s+of\s+)?(?:direct\s+)?(?:sowing|seeding|seed\b)/.test(s);
+    const transplant = /(?:from|after)\s+(?:the\s+)?(?:date\s+of\s+)?(?:field\s+)?transplant(?:ing|s)?\b/.test(s);
+    return seed !== transplant ? (seed ? 'seed' : 'transplant') : 'unspecified';
+  }
+
+  // ───────────────────────────── crop colours ─────────────────────────────
+  const hashStr = s => { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; };
+  function hexToHsl(hex) {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    if (!m) return [0, 0, 50];
+    const r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    if (mx === mn) return [0, 0, l * 100];
+    const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, s * 100, l * 100];
+  }
+  function hslToHex(h, s, l) {
+    s /= 100; l /= 100;
+    const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+    const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+  }
+  const shade = (hex, dl) => { const [h, s, l] = hexToHsl(hex); return hslToHex(h, s, clamp(l + dl, 0, 100)); };
+
+  // ───────────────────────────────── engine ────────────────────────────────
+  function create(plan, lib, options = {}) {
+    const S = plan, settings = S.settings || {}, DEF = lib.defaults;
+    // A number means what it says: no month multiplier, house factor or row-cover saving is laid over a default.
+    const libraryDtm = new Map((lib.crops || []).map(c => [c.id, c.dtm]));
+    /** The published guide's figure for a crop, unless the grower has changed that crop's own default. */
+    const guideFor = c => { const g = lib.guide && c && lib.guide.crops[c.id]; return g && libraryDtm.get(c.id) === c.dtm ? g : null; };
+
+    // Indexes. Where two records share an id, the first wins.
+    const firstWins = (list, key = 'id') => { const m = new Map(); for (const x of list || []) if (x && !m.has(x[key])) m.set(x[key], x); return m; };
+    const bedById = firstWins(S.beds), gardenById = firstWins(S.gardens), varietyById = firstWins(S.varieties);
+    const plantingById = firstWins(S.plantings);
+    const byBed = new Map();
+    for (const p of S.plantings || []) { if (!byBed.has(p.bedId)) byBed.set(p.bedId, []); byBed.get(p.bedId).push(p); }
+    const plantingsIn = bedId => byBed.get(bedId) || [];
+
+    // ── crop library: built-in crops, overlaid by the farm's own records ──
+    const hasHarvestDays = o => !!o && o.hw != null && o.hw !== '' && Number.isFinite(+o.hw) && +o.hw >= 0;
+    const deletedCrops = new Set(settings.cropTypeList && settings.cropTypeList.v === 1 && Array.isArray(settings.cropTypeList.deleted) ? settings.cropTypeList.deleted : []);
+    const cropMap = new Map(lib.crops.filter(c => !deletedCrops.has(c.id)).map(c => [c.id, c]));
+    for (const c of S.crops || []) {
+      if (!c || !c.id || deletedCrops.has(c.id)) continue;
+      const merged = { ...(cropMap.get(c.id) || {}), ...c };
+      if (hasHarvestDays(c) && !['season', 'window'].includes(c.harvestMode)) merged.harvestMode = 'window';
+      if (c.harvestMode === 'season' && hasHarvestDays(c) && c.yieldDays == null) merged.yieldDays = positive(c.hw, 1);
+      cropMap.set(c.id, merged);
+    }
+    const cropList = [...cropMap.values()].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const crop = id => cropMap.get(id);
+    const variety = id => id ? varietyById.get(id) : null;
+    const isCoverCrop = c => !!c && (/^cover_/.test(String(c.id || '')) || String(c.family || '').trim().toLowerCase() === 'cover crop');
+    const isPerennial = c => !!c && (typeof c.perennial === 'boolean' ? c.perennial : /perennial|raspberry|blackberry/i.test(c.name || ''));
+
+    // The colour of a crop is the colour of its group: ten groups a grower would name, far enough apart to be told at a
+    // glance, with the microgreens and whatever belongs to none of them beside. Flowers and microgreens are the groups the
+    // forecast keeps (forecast.js, groupOf: what the plan says of the crop, then its unit, then its name); every other
+    // crop goes by its plant family. A colour given to the crop itself still wins.
+    function colorGroup(c) {
+      const look = lib.colorGroups || {}, groups = look.groups || [], by = id => groups.find(g => g.id === id) || { id: 'other', name: 'Other crops', color: '#7c8279' };
+      if (!c) return by('other');
+      const F = typeof LRFForecast === 'object' && LRFForecast ? LRFForecast : typeof require === 'function' ? require('./forecast.js') : null;
+      const kind = F ? F.groupOf(c, recordUnit(c), (plan.lrfNext || {}).groups) : c.micro ? 'micro' : 'produce';
+      return by(kind === 'micro' ? 'micro' : kind === 'flower' ? 'flowers' : (look.byFamily || {})[c.family] || 'other');
+    }
+    // Each crop in a group wears its own shade of the group's colour (the owner's word of Dec 6, 2026), so that two crops of one
+    // group side by side on the map can be told apart. The crops of a group, by name, are spread evenly across a band of hue
+    // either side of the group's, and step through three lightnesses, so neighbours by name differ in both. A crop's shade
+    // depends only on the crops the library and the plan define, not on what is planted (the reviewer of #195).
+    let shadeOrder = null;
+    function shadeOf(c, g) {
+      if (!shadeOrder) {
+        shadeOrder = new Map();
+        for (const x of [...cropList].filter(x => !x.color).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))) {
+          const id = colorGroup(x).id;
+          (shadeOrder.get(id) || shadeOrder.set(id, []).get(id)).push(x.id);
+        }
+      }
+      const list = shadeOrder.get(g.id) || [], i = list.indexOf(c.id), n = list.length;
+      if (i <= 0 || n < 2) return [0, 0];
+      return [-22 + 44 * i / (n - 1), [0.06, 0.15, -0.12][i % 3]];
+    }
+    function shade(hex, dh, dl) {
+      const n = parseInt(String(hex).slice(1), 16), r = (n >> 16) / 255, gg = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+      const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), l = (mx + mn) / 2, d = mx - mn;
+      let h = 0, sat = 0;
+      if (d) {
+        sat = d / (1 - Math.abs(2 * l - 1));
+        h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
+        h *= 60;
+      }
+      const H = (((h + dh) % 360) + 360) % 360, L = clamp(l + dl, 0.2, 0.82), C = (1 - Math.abs(2 * L - 1)) * sat, X = C * (1 - Math.abs(((H / 60) % 2) - 1)), m = L - C / 2;
+      const [a, bb, cc] = H < 60 ? [C, X, 0] : H < 120 ? [X, C, 0] : H < 180 ? [0, C, X] : H < 240 ? [0, X, C] : H < 300 ? [X, 0, C] : [C, 0, X];
+      return '#' + [a, bb, cc].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+    }
+    function cropColor(c) {
+      if (!c) return '#9a9d94';
+      if (c.color) return c.color;
+      const g = colorGroup(c), [dh, dl] = shadeOf(c, g);
+      return dh || dl ? shade(g.color, dh, dl) : g.color;
+    }
+
+    // ── growing spaces: soil beds, towers, living-tray benches, containers ──
+    const bedOf = id => bedById.get(id);
+    const gardenOf = b => gardenById.get(b && b.gardenId);
+    const isCt = b => !!b && b.type === 'CT';
+    const isTower = b => !!b && b.type !== 'CT' && (/site/i.test(b.type || '') || (gardenOf(b) || {}).type === 'towers');
+    const isRack = b => !!b && b.type !== 'CT' && ((gardenOf(b) || {}).type === 'micro' || /^(rack|bench)$/i.test(b.type || ''));
+    const isSoilBed = b => !!b && !isTower(b) && !isRack(b) && !isCt(b);
+    const spaceKind = b => isTower(b) ? 'tower' : isRack(b) ? 'bench' : isCt(b) ? 'containers' : 'bed';
+    const containerTypes = () => (S.containers && S.containers.length ? S.containers : []);
+    const ctOf = b => containerTypes().find(x => x.id === b.ct) || containerTypes()[0] || { id: '', name: 'container', shape: 'rect', w: 1, l: 1, plants: 1 };
+    const ctDims = ct => ct.shape === 'round' ? [(+ct.diam || 12) / 12, (+ct.diam || 12) / 12] : [+ct.w || 1, +ct.l || 1];
+    const sites = b => {
+      if (Number.isInteger(b && b.sites) && b.sites > 0) return b.sites;
+      const m = /(\d+)\s*site/i.exec((b && b.type) || '');
+      return m ? Math.max(1, +m[1]) : positive(b && b.sites, 42);
+    };
+    // Heated nursery benches. Plug trays, sheltered crates and live trays all stand on them, so their room is one pool,
+    // counted in 10 × 20-inch tray spaces: bench area × packing ÷ one tray's footprint.
+    const TRAY_FT2 = 200 / 144;
+    // Crates sheltered under heat until they move outdoors stand on the floor, so they take no bench room.
+    // `crates: 'bench'` in the planner's own settings counts each by its footprint as bench room instead.
+    const cratesOnBenches = !!(S.lrfNext && S.lrfNext.crates === 'bench');
+    const benches = () => Array.isArray(S.nursery && S.nursery.spaces) ? S.nursery.spaces.filter(x => x && typeof x === 'object') : [];
+    const benchPacking = () => clamp(positive(S.nursery && S.nursery.packing, 85) / 100, 0.3, 1);
+    // Three kinds of bench: under heat, under cover without heat, and outside, where seedlings harden off.
+    const benchKind = sp => sp.kind === 'outside' ? 'outside' : sp.kind === 'unheated' ? 'unheated' : 'heated';
+    const benchEstimate = sp => Math.floor(nonNegative(sp.w) * nonNegative(sp.l) * benchPacking() / TRAY_FT2);
+    /** The grower's own count of what a bench holds, where he has given one. */
+    const benchHolds = sp => sp.holds != null && sp.holds !== '' && Number.isFinite(+sp.holds) && +sp.holds >= 0 ? Math.floor(+sp.holds) : null;
+    /** What a bench holds, in tray spaces: his own count, else its area × packing ÷ one tray. */
+    const benchCap = sp => { const mine = benchHolds(sp); return mine == null ? benchEstimate(sp) : mine; };
+    /** A bench outside can be put away for part of the year: its "available from" and "through", as a month and a day. */
+    function benchOpen(sp, date) {
+      if (sp.active === false) return false;
+      if (benchKind(sp) !== 'outside') return true;
+      const part = v => validMonthDay(v) ? v : v && validDate(s2d(v)) ? String(v).slice(5) : '', md = d2s(date).slice(5), from = part(sp.from), to = part(sp.to);
+      return from && to && from > to ? (md >= from || md <= to) : (!from || md >= from) && (!to || md <= to);
+    }
+    const heatedTraySpaces = () => benches().filter(sp => sp.active !== false && benchKind(sp) === 'heated').reduce((n, sp) => n + benchCap(sp), 0);
+    /** Tray spaces on each kind of bench on a day. */
+    const benchRoom = date => { const room = { heated: 0, unheated: 0, outside: 0 }; for (const sp of benches()) if (benchOpen(sp, date)) room[benchKind(sp)] += benchCap(sp); return room; };
+    // Crops grown on without heat: `nursery.cool = [{ cropId, from: 'MM-DD', to: 'MM-DD', after: days }]`. Between those
+    // dates the crop's plug trays and pots stand on the unheated benches once they have had `after` days under heat to come up.
+    const coolRules = () => (Array.isArray(S.nursery && S.nursery.cool) ? S.nursery.cool.filter(x => x && typeof x === 'object' && x.cropId) : []);
+    const inSpan = (date, from, to) => { const md = d2s(date).slice(5), a = validMonthDay(from) ? from : '', b = validMonthDay(to) ? to : ''; return a && b && a > b ? (md >= a || md <= b) : (!a || md >= a) && (!b || md <= b); };
+    /** Does this planting's seedling stand on an unheated bench by rule on this day? (Tower seedlings in rockwool never do.) */
+    function coolOn(r, date) {
+      if (!r || r.tw || !r.sow) return false;
+      const rule = coolRules().find(x => x.cropId === r.planting.cropId);
+      return !!rule && inSpan(date, rule.from, rule.to) && date >= addDays(r.sow, Math.max(0, Math.round(finite(rule.after, 0))));
+    }
+    /** The stand-in space live trays are filed under: it is every heated bench at once, and has no place of its own. */
+    const isPool = b => !!b && b.liveTrayPool === true && isRack(b);
+    /** Capacity in the space's own unit: tower sites, trays, containers or bed-feet. */
+    const capOf = b => !b ? 0 : isTower(b) ? sites(b) : isRack(b) ? (b.liveTrayPool ? heatedTraySpaces() : nonNegative(b.trays)) : isCt(b) ? nonNegative(b.count) : nonNegative(b.l);
+    const capUnit = b => isTower(b) ? 'sites' : isRack(b) ? 'trays' : isCt(b) ? 'containers' : 'ft';
+    const lenOf = (p, b) => { if (isTower(b)) return 0; const cap = capOf(b), want = isRack(b) ? finite(p.trays) : finite(p.ft); return want > 0 ? want : cap; };
+    const usedSites = (p, b, c) => {
+      const capacity = Math.floor(sites(b)), value = p && p.towerUsedSites != null && p.towerUsedSites !== '' ? p.towerUsedSites : c && c.towerUsedSites;
+      return value == null || value === '' ? capacity : Math.min(capacity, Math.max(1, Math.round(positive(value, capacity))));
+    };
+    const shelterValid = b => !!(b && b.shelter && b.shelter.gardenId && (b.shelter.gardenId === 'nursery' || gardenById.has(b.shelter.gardenId)));
+    const plantingBed = p => { const b = bedOf(p.bedId); return b && own(p, 'shelter') ? { ...b, shelter: p.shelter } : b; };
+    const fieldGardenFor = b => {
+      let g = gardenOf(b) || {};
+      if (shelterValid(b) && (isTower(b) || isCt(b))) g = gardenById.get(b.shelter.gardenId) || { type: 'greenhouse', frost: false };
+      return g;
+    };
+    const gGap = g => (g && g.gapMode) || 'crop';
+    const gWindow = (g, year) => ({ open: monthDayDate(year, g && g.open), close: monthDayDate(year, g && g.close) });
+    const frostDates = year => ({
+      last: monthDayDate(year, settings.frostLast) || monthDayDate(year, DEF.frostLast),
+      first: monthDayDate(year, settings.frostFirst) || monthDayDate(year, DEF.frostFirst)
+    });
+
+    // ── recorded work (actual dates) stays separate from planned dates ──
+    const doneOf = (p, kind) => { const v = p && p.done && p.done[kind]; return typeof v === 'string' && validDate(s2d(v)) ? v : null; };
+    const clearDateOf = p => { const v = doneOf(p, 'flip'); return v ? s2d(v) : null; };
+    // A planting marked failed (its panel's "Mark as failed…"): from that day its bed is free and nothing more is picked. It stays on record.
+    const failedOn = p => { const f = p && p.failed, v = f && typeof f === 'object' && !Array.isArray(f) ? f.on : null; return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && validDate(s2d(v)) ? s2d(v) : null; };
+    const sowDateOf = (p, planned) => { const d = doneOf(p, 'sow'); return d ? s2d(d) : (validDate(planned) ? new Date(planned) : null); };
+
+    // ── which crop / variety numbers apply to this planting ──
+    // A planting may carry a snapshot of library values (growingDefaults) so a
+    // later change to the Crop Library does not silently rewrite it.
+    function growingRecord(p, kind) {
+      const original = kind === 'crop' ? crop(p.cropId) : variety(p.varietyId), snap = p.growingDefaults;
+      if (!original || !snap || snap.v !== 1 || snap.cropId !== p.cropId || (kind === 'variety' && snap.varietyId !== (p.varietyId || ''))) return original;
+      const fields = snap[kind];
+      if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return original;
+      const result = { ...original };
+      // An older planting that froze its nursery weeks also froze their original date arithmetic.
+      if (kind === 'crop' && own(fields, 'gh') && !own(fields, 'startDays')) delete result.startDays;
+      for (const [key, entry] of Object.entries(fields)) {
+        if (!entry || typeof entry !== 'object') continue;
+        if (entry.present === false) delete result[key]; else if (entry.present === true) result[key] = deepCopy(entry.value);
+      }
+      return result;
+    }
+    const growingCrop = p => growingRecord(p, 'crop');
+    const varietyEnvironment = b => { if (!b || isRack(b) || isTower(b)) return ''; const t = (gardenOf(b) || {}).type; return t === 'field' ? 'field' : ['greenhouse', 'tunnel'].includes(t) ? 'greenhouse' : ''; };
+    function varietyEnvironmentValid(config) {
+      if (config == null) return true;
+      if (typeof config !== 'object' || Array.isArray(config) || config.v !== 1) return false;
+      for (const env of ['field', 'greenhouse']) {
+        const values = config[env];
+        if (values == null) continue;
+        if (typeof values !== 'object' || Array.isArray(values)) return false;
+        for (const key of VARIETY_ENV_FIELDS) {
+          if (!own(values, key)) continue;
+          const v = values[key];
+          if (typeof v !== 'number' || !Number.isFinite(v) || v < (key === 'gh' ? 0 : 0.01) || (key === 'rowsPerBed' && Number.isNaN(rowsPerBedValue(v))) || (['dtm', 'hw'].includes(key) && (!Number.isInteger(v) || v < 1))) return false;
+        }
+      }
+      return true;
+    }
+    const varietyEnvironmentProfile = (v, b) => { const cfg = v && v.environmentDefaults; return cfg && varietyEnvironmentValid(cfg) ? cfg[varietyEnvironment(b)] || null : null; };
+    function growingVariety(p) {
+      const v = growingRecord(p, 'variety'), profile = varietyEnvironmentProfile(v, plantingBed(p));
+      if (!profile) return v;
+      const result = { ...v };
+      for (const key of VARIETY_ENV_FIELDS) if (own(profile, key)) result[key] = profile[key];
+      if (profile.dtm > 0) result.timingMode = 'manual';
+      return result;
+    }
+
+    const fieldDateOf = p => { const b = bedOf(p.bedId), c = growingCrop(p); return doneOf(p, 'field') || ((isRack(b) || (c && c.micro)) ? doneOf(p, 'sow') : null) || p.date; };
+
+    // ── days to maturity: the crop's figure, the variety's, the supplier's clock ──
+    const fieldSeasonFor = c => c && ['cool', 'warm', 'none'].includes(c.fieldSeason) ? c.fieldSeason : lib.fieldSeasons[c && c.id] || 'none';
+    function harvestModeFor(c, v, p) {
+      for (const o of [p, v]) {
+        if (!o) continue;
+        if (o.harvestMode === 'season' || o.harvestMode === 'window') return o.harvestMode;
+        if (hasHarvestDays(o)) return 'window';
+      }
+      const determinate = v && (v._determinate != null ? v._determinate === true : /\bdeterminate\b/i.test(String(v.notes || '')) && !/\bindeterminate\b/i.test(String(v.notes || '')));
+      if (c && ['tomato', 'tomato_cherry'].includes(c.id) && determinate) return 'window';
+      return c && c.harvestMode === 'season' ? 'season' : 'window';
+    }
+
+    /** Layer 1 — crop numbers with variety, garden and per-planting overrides. */
+    function baseEffective(p) {
+      const c = growingCrop(p), b = plantingBed(p), g = gardenOf(b);
+      if (!c || !b) return null;
+      const vv = growingVariety(p), v = vv && vv.cropId === p.cropId ? vv : null, profile = varietyEnvironmentProfile(v, b);
+      const e = { ...c, vname: '' }, published = guideFor(c);
+      if (published) e.dtm = published.dtm;
+      if (profile && own(profile, 'gh')) { e.gh = profile.gh; e.startDays = profile.startDays; }
+      if (v) {
+        if (v.rowsPerBed != null) e.rowsPerBed = v.rowsPerBed;
+        if (v.towerSitePreferenceEnabled === true && v.towerUsedSites != null) e.towerUsedSites = v.towerUsedSites;
+        if (v.dtm > 0) e.dtm = v.dtm;
+        if (v.inRow > 0) e.inRow = v.inRow;
+        if (v.rowSp > 0) e.rowSp = v.rowSp;
+        if (v.germ > 0) e.germ = v.germ;
+        // N1: a variety's own seeds a cell, typed on Assumptions › Starting and nursery. None is written by anything else.
+        if (v.spc > 0) e.spc = v.spc;
+        if (v.cost1000 > 0) e.seed1000 = v.cost1000;
+        if (v.hw > 0) e.hw = v.hw;
+        if (v.seedsPerFt > 0 && e.method === 'DS') e.seedsFt = v.seedsPerFt;
+        e.vname = v.active === false || v.deleted === true ? '' : v.name;
+      }
+      e.dtm = positive(e.dtm, 30); e.hw = nonNegative(e.hw); e.baseDtm = e.dtm;
+      const date = s2d(fieldDateOf(p));
+      if (!validDate(date)) return null;
+      if (isTower(b)) {
+        e.dtm = Math.max(1, Math.round(positive(e.towerDays, e.dtm)));
+        const cyc = p.towerCycle;
+        e.ghDays = cyc && cyc.v === 1 && Number.isInteger(cyc.nurseryDays) && cyc.nurseryDays >= 0 && cyc.nurseryDays <= 366 ? cyc.nurseryDays : nonNegative(e.rockwoolDays, 21);
+        e.method = 'TP';
+      } else if (isRack(b) || c.micro) e.method = 'DS';
+      else e.dtm = Math.max(1, Math.round(e.dtm));
+      if (Number.isFinite(+p.dtm) && p.dtm > 0) e.dtm = Math.round(+p.dtm);
+      if (p.hw != null && p.hw !== '' && Number.isFinite(+p.hw) && +p.hw >= 0) e.hw = Math.round(+p.hw);
+      e.summerOK = !!(v && v.summerOK);
+      e.harvestMode = harvestModeFor(c, v, p);
+      return e;
+    }
+
+    /** Layer 2 — a selected variety uses its printed catalog clock unless told otherwise. */
+    const TIMING_MODES = ['catalog', 'manual', 'learned'];
+    const wholeDays = x => x !== '' && x != null && Number.isInteger(+x) && +x > 0 && +x <= 3650 ? +x : null;
+    function catalogInfo(entry) {
+      const min = wholeDays(entry.printedMin ?? entry.dtmMin ?? entry.catalogDtm ?? entry.dtm);
+      const max = wholeDays(entry.printedMax ?? entry.dtmMax ?? entry.catalogDtmMax ?? entry.dtm2) || min;
+      const stated = entry.basis || entry.dtmBasis || entry.catalogMaturityBasis || entry.dtmFrom;
+      const basis = STARTS.includes(stated) ? stated
+        : entry._basisFromText || basisFromText(entry.sourceText || entry.catalogSourceText || entry.dtmText || entry.catalogDtmText || '');
+      // What the supplier's page text suggests when no starting point is stated (see catalogDays).
+      const pageTextBasis = entry._pageTextBasis || basisFromText(entry.sourceText || entry.catalogSourceText || '');
+      return { printedMin: min, printedMax: max, basis, said: STARTS.includes(stated), pageTextBasis, harvestStage: entry.harvestStage || entry.catalogHarvestStage || 'unspecified', catalogStatus: entry.catalogStatus || '', needsCropReview: entry.needsCropReview === true };
+    }
+    function catalogSource(v) {
+      if (!v) return null;
+      if (['url', 'snapshot'].includes(v.catalogSourceChoice)) {
+        const value = wholeDays(v.catalogDtm) || wholeDays(v.catalogDtmMax) ? catalogInfo(v) : null;
+        if (value) { value.basis = v.catalogMaturityBasis || 'unspecified'; value.said = STARTS.includes(value.basis); value.harvestStage = v.catalogHarvestStage || 'unspecified'; }
+        return value;
+      }
+      if (wholeDays(v.catalogDtm) || wholeDays(v.catalogDtmMax)) {
+        const value = catalogInfo(v);
+        // Older builds copied one crop's convention onto unrelated varieties.
+        if (/peione-parsley-seed-5551/.test(v.maturitySource || '') && v.cropId !== 'parsley' && !v.catalogId) { value.basis = v._catalogTextBasis || basisFromText(v.catalogSourceText || ''); value.said = false; }
+        return value;
+      }
+      return null; // bundled-catalog SKU lookup is not part of this build
+    }
+    /**
+     * Printed catalog days converted to days from the field date.
+     * When the variety does not say where its days are counted from,
+     * the supplier page text is searched for "from sowing" / "from transplant"
+     * and the match decides. That guess can be wrong (a page that says "weeks
+     * from sowing to transplant" reads as a seed clock), so the result records
+     * `inferred` and the planner flags it.
+     */
+    function catalogDays(source, c, { method, environment, environmentReviewed, nurseryDays, rule }) {
+      if (source.catalogStatus === 'legacy-invalid' || source.needsCropReview || !source.printedMin) return null;
+      if (source.printedMax && source.printedMax < source.printedMin) return null;
+      if (['tower', 'living-tray'].includes(environment) && environmentReviewed !== true) return null;
+      // Who says where the printed days start: the variety itself, then the crop's rule on the list.
+      // Only where neither speaks is the page text read for it, and the result marked as a guess.
+      const stated = STARTS.includes(source.basis), set = !!(rule && rule.set) && source.said !== true;
+      const basis = set ? rule.from : stated ? source.basis : (options.inferBasisFromPageText !== false ? source.pageTextBasis : 'unspecified');
+      if (method === 'DS' && basis === 'transplant') return null;
+      const turn = inBed(source.printedMin, basis, method, nurseryDays, rule ? rule.less : START_LESS);
+      if (turn.days < 1) return null;
+      return { days: turn.days, basis, conversion: turn.conversion, off: turn.off, inferred: !set && !stated && basis !== 'unspecified', by: source.said === true ? 'variety' : set ? 'crop' : stated ? 'variety' : basis !== 'unspecified' ? 'guess' : 'none', printed: source.printedMin, nurseryDays };
+    }
+    /** Days between sowing and going into the bed: the recorded ones when both days are recorded. */
+    function nurseryOf(p, e, c, b) {
+      const sow = doneOf(p, 'sow'), field = doneOf(p, 'field');
+      return sow && field && s2d(field) >= s2d(sow) ? dayDiff(s2d(field), s2d(sow))
+        : isTower(b) ? Math.max(0, Math.round(c.rockwoolDays ?? 21)) : Math.max(0, Math.round((e.gh || 0) * 7));
+    }
+    function timingMode(p, v) {
+      if (TIMING_MODES.includes(p && p.timingMode)) return p.timingMode;
+      if (TIMING_MODES.includes(v && v.timingMode)) return v.timingMode;
+      return v ? 'catalog' : 'manual';
+    }
+    function withCatalogTiming(p) {
+      const v = growingVariety(p), mode = timingMode(p, v);
+      const e = baseEffective(mode === 'learned' ? { ...p, dtm: undefined } : p);
+      if (!e) return e;
+      const c = growingCrop(p), b = bedOf(p.bedId);
+      const result = { mode, activeMode: 'manual', days: e.dtm };
+      if (c && b && mode !== 'manual') {
+        const source = v && v.cropId === p.cropId ? catalogSource(v) : null;
+        result.activeMode = 'fallback';
+        if (source) {
+          const environment = isTower(b) ? 'tower' : isRack(b) ? 'living-tray' : 'field';
+          const reviewed = p.timingEnvironmentReviewed === true || (v.timingEnvironmentReviewed && v.timingEnvironmentReviewed[environment] === true);
+          const nurseryDays = nurseryOf(p, e, c, b);
+          const conv = catalogDays(source, c, { method: isTower(b) ? 'TP' : e.method, environment, environmentReviewed: reviewed, nurseryDays: (isTower(b) ? 'TP' : e.method) === 'TP' ? nurseryDays : 0, rule: startRule(p.cropId) });
+          if (conv) {
+            Object.assign(result, { activeMode: 'catalog', baseDays: conv.days, days: Math.max(1, Math.round(conv.days)), printed: conv.printed, basis: conv.basis, conversion: conv.conversion, inferredBasis: conv.inferred, nurseryDays: conv.nurseryDays, off: conv.off, basisBy: conv.by });
+            e.baseDtm = conv.days;
+          }
+        }
+      }
+      e.catalogTiming = result; e.dtm = result.days;
+      return e;
+    }
+    const computed = p => withCatalogTiming(p);
+
+    // ── the assumptions list: the grower's own days to harvest, by growing condition ──
+    // plan.assumptions = { v: 1, crops: { cropId: { field|tunnel|heated|tower: { dtm } } }, varieties: { varietyId: {…} } }
+    // Order of authority: a number typed on the planting, then the grower's number for the variety,
+    // then the variety's own figure (the supplier's, or one kept on the variety), then the grower's
+    // number for the crop, then the library default. A number from the list is used as it is:
+    // no month or house factor is laid over it.
+    const ENVS = ['field', 'tunnel', 'heated', 'tower'];
+    const envOf = b => !b || isRack(b) || isCt(b) && false ? '' : isTower(b) ? 'tower' : ({ field: 'field', tunnel: 'tunnel', greenhouse: 'heated' })[(gardenOf(b) || {}).type] || (isRack(b) ? '' : 'field');
+    const listed = (kind, id, env) => { const a = S.assumptions, x = a && a[kind] && a[kind][id] && a[kind][id][env]; return x && Number.isFinite(+x.dtm) && +x.dtm > 0 ? Math.round(+x.dtm) : null; };
+    const pinned = p => Number.isFinite(+p.dtm) && +p.dtm > 0;
+    // ── where days start ──
+    // plan.assumptions.starts = { cropId: { from: 'transplant' | 'seed' | 'direct', less: days } }
+    //   transplant  the figure is days in the bed
+    //   seed        the figure counts from sowing in the nursery: the nursery time comes off
+    //   direct      the figure is for seed sown in place: as a transplant the crop is in the bed `less` days fewer
+    // A variety that says where its own printed days start keeps that. A crop with no rule set counts
+    // from the day it goes in the bed, unless the supplier's page text suggested otherwise (shown as a guess).
+    function startRule(cropId) {
+      const x = S.assumptions && S.assumptions.starts ? S.assumptions.starts[cropId] : null;
+      const from = x && STARTS.includes(x.from) ? x.from : null, less = x && x.less != null && Number.isFinite(+x.less) && +x.less >= 0 ? Math.round(+x.less) : null;
+      return { from: from || 'transplant', less: less == null ? START_LESS : less, set: !!from, lessSet: less != null };
+    }
+    /** Can this crop's starting point be chosen at all? Sown in place, or planted as a bulb or a bought plant, it cannot. */
+    const startFixed = c => !c ? 'sown' : c.micro ? 'tray' : (c.plantingMaterial || c.material) === 'bulb' || c.plantingMaterial === 'plant' ? 'planted' : c.method === 'TP' ? null : 'sown';
+    /** The published starting point for a crop, where a guide gives one and the crop's can be chosen. */
+    const startHint = cropId => { const c = crop(cropId); return c && !startFixed(c) && lib.guide && lib.guide.startFor ? lib.guide.startFor(c) : null; };
+    /** Where the numbers in a row of the list start. */
+    const rowStart = (c, v, rule) => startFixed(c) ? 'transplant' : v && STARTS.includes(v.catalogMaturityBasis) ? v.catalogMaturityBasis : rule.from;
+    /** Does the variety bring its own days to harvest for this planting? */
+    function varietyFigure(p, e) {
+      const v = growingVariety(p);
+      if (!v || v.cropId !== p.cropId) return null;
+      if (e.catalogTiming && e.catalogTiming.activeMode === 'catalog') return 'supplier';
+      return v.dtm > 0 ? 'variety' : null;
+    }
+    // ── what is picked, and what it is sold as: the second half of the list ──
+    // plan.assumptions.sell  = { cropId: { unit, price, pattern, days, keep, share, turnover, house, looked } }
+    // plan.assumptions.sellV = { varietyId: { unit, price } }
+    // and a yield beside the days in a cell of the list: assumptions.crops[cropId][env].yield (the same for varieties)
+    //   pattern   spread  the yield is a total, picked evenly over the harvest days (held, and taken to demand)
+    //             weekly  the yield is what is picked each week, for as many weeks as the harvest lasts
+    //             once    the yield is a total, all of it counted the day the crop is ready
+    //   days      harvest days · keep  weeks it stores after picking · share  the marketable part, in percent
+    //   turnover  days the ground is held after the last harvest
+    //   until     a crop picked to the season's end: the last picking, as a month and day, for each place he set one
+    //             ({ field: '10-31', heated: '11-25' }). It stands for the season's end there; a place with none keeps it
+    //   house     true: the crop is marked as partly kept for personal use (a crop whose share is under 100 is shown so without it)
+    //   looked    the year its figures were last looked at and said to be right
+    // Nothing set means the crop's own figures. The two marks are words about the line: no figure is worked out from them.
+    //   things    more than one thing sold from the crop: { thingId: { id, n, name, from, place, unit, price, pattern, days, share, yield,
+    //             counted, weighs, holds, of, before } }. The line itself is the first thing; these are the others (thingsOf, below).
+    //   young     a cane stand (a perennial crop) by its age: [the percent of a mature stand's yield it gives the year it is planted,
+    //             the percent the year after]; from the third year it gives all of it. Each is his; an empty one is the published
+    //             figure where there is one (YOUNG, below), else all of it. Read only for a stand whose year he typed (standAge).
+    // settings.houseKeeps === false is the farm's own switch: nothing is kept for personal use, and all that is packed counts as sold.
+    const PATTERNS = ['spread', 'weekly', 'once'];
+    const amount0 = x => x != null && x !== '' && Number.isFinite(+x) && +x >= 0 ? +x : null;
+    const word = x => typeof x === 'string' && x.trim() ? x.trim() : null;
+    function sellRule(cropId) {
+      const x = (S.assumptions && S.assumptions.sell && S.assumptions.sell[cropId]) || {}, share = amount0(x.share), turn = amount0(x.turnover);
+      return { unit: word(x.unit), price: amount0(x.price), pattern: PATTERNS.includes(x.pattern) ? x.pattern : null, days: wholeDays(x.days), keep: amount0(x.keep),
+        share: share != null && share <= 100 ? share : null, turnover: turn == null ? null : Math.round(turn), house: x.house === true ? true : null, looked: Number.isInteger(x.looked) ? x.looked : null, until: untilOf(x.until), young: youngOf(x.young) };
+    }
+    /** A line's shares for a young stand: [the year it is planted, the year after], each a percent 0 to 100 or null; null for none. */
+    function youngOf(x) {
+      if (!Array.isArray(x)) return null;
+      const out = [0, 1].map(i => { const n = x[i]; return n != null && n !== '' && Number.isFinite(+n) && +n >= 0 && +n <= 100 ? +n : null; });
+      return out.some(n => n != null) ? out : null;
+    }
+    /** A line's last pickings by place: { field: '10-31', … } with only the places that hold a month and day; null for none. */
+    function untilOf(x) {
+      if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+      const out = {};
+      for (const env of ENVS) if (validMonthDay(x[env])) out[env] = x[env];
+      return Object.keys(out).length ? out : null;
+    }
+    const sellsAll = settings.houseKeeps === false;
+    function sellVRule(varietyId) {
+      const x = (varietyId && S.assumptions && S.assumptions.sellV && S.assumptions.sellV[varietyId]) || {};
+      return { unit: word(x.unit), price: amount0(x.price) };
+    }
+    // ── E2d: a figure of the list that says the rows, or the spacing, it was typed for ──
+    // A sown crop's figure on the list is for a foot of a bed. Typed in the card's box ("A 30-ft bed of 2 rows gives") it says those
+    // rows beside it (`rows`), and a planting then gives it in proportion to its own rows: the row-foot yield, figure ÷ rows, is what
+    // holds. A figure typed a plant says the spacing in the row it was typed at (`inRow`), and is held a row-foot the same way where
+    // a planting's spacing differs. A figure that says neither is read as it always was: where the two are equal the factor is
+    // exactly 1, so nothing moves by a bit. Soil beds only: a tower, a crate and a tray are counted as before.
+    const listedCell = (kind, id, env) => { const a = S.assumptions, x = a && a[kind] && a[kind][id] && a[kind][id][env]; return x && typeof x === 'object' ? x : null; };
+    const forRows = v => Number.isSafeInteger(v) && v >= 1 && v <= 1000 ? v : null, forInRow = v => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+    const heldScale = (cell, basis, r) => !cell || r.tw || r.ct || r.rack ? 1 : basis === 'ft' && forRows(cell.rows) ? r.totalRows / forRows(cell.rows) : basis === 'plant' && forInRow(cell.inRow) ? r.inRow / forInRow(cell.inRow) : 1;
+    const listedYield = (kind, id, env) => { const a = S.assumptions, x = a && a[kind] && a[kind][id] && a[kind][id][env]; return x ? amount0(x.yield) : null; };
+    /** The harvest days a total is spoken of over: what turns a total into a weekly figure and back. */
+    const nominalDays = c => c.harvestBy === 'list' ? Math.max(1, c.hw) : c.harvestMode === 'season' ? positive(c.yieldDays, positive(c.hw, 1)) : Math.max(1, nonNegative(c.hw));
+    const ownHarvest = o => !!o && (o.harvestMode === 'season' || o.harvestMode === 'window' || hasHarvestDays(o));
+    /** The list's harvest days reach a planting that has none of its own, and whose variety brings none. */
+    function withHarvestRule(p, e) {
+      if (!e || e.micro) return e;
+      const days = sellRule(p.cropId).days;
+      if (days == null || ownHarvest(p)) return e;
+      const b = plantingBed(p), v = growingVariety(p);
+      if (!b || isRack(b) || (v && v.cropId === p.cropId && ownHarvest(v))) return e;
+      return { ...e, hw: days, harvestMode: 'window', harvestBy: 'list', harvestWas: { mode: e.harvestMode, hw: e.hw } };
+    }
+    const effective = p => withHarvestRule(p, effectiveDays(p));
+    function effectiveDays(p) {
+      const e = computed(p);
+      if (!e || !S.assumptions || pinned(p)) return e;
+      const b = plantingBed(p), env = envOf(b);
+      if (!env || isRack(b) || e.micro) return e;
+      const v = variety(p.varietyId), own = v && v.cropId === p.cropId ? v : null, mineV = own ? listed('varieties', v.id, env) : null;
+      // A number from the list counts from where its row says days start; what the planting needs is days in the bed.
+      const mine = (typed, level) => {
+        const rule = startRule(p.cropId), c = growingCrop(p), method = isTower(b) ? 'TP' : e.method, basis = rowStart(c, level === 'variety' ? own : null, rule);
+        const turn = inBed(typed, basis, method, method === 'TP' ? nurseryOf(p, e, c, b) : 0, rule.less);
+        return { ...e, dtm: Math.max(1, turn.days), assumed: { level, env, typed, basis, off: turn.off, conversion: turn.conversion } };
+      };
+      if (mineV) return mine(mineV, 'variety');
+      if (varietyFigure(p, e)) return e;
+      const mineC = listed('crops', p.cropId, env);
+      return mineC ? mine(mineC, 'crop') : e;
+    }
+    /**
+     * One cell of the list: days to harvest for a crop (or one of its varieties) in one growing condition.
+     * `fallback` is what the planner uses when the grower has set nothing.
+     */
+    function timingFor(cropId, varietyId, env) {
+      const bed = (S.beds || []).find(b => b.active !== false && envOf(b) === env && !isRack(b) && !isCt(b)) || (S.beds || []).find(b => b.active !== false && envOf(b) === env);
+      const v = varietyId ? variety(varietyId) : null, mine = varietyId ? listed('varieties', varietyId, env) : listed('crops', cropId, env);
+      if (!bed || !crop(cropId)) return { mine, fallback: null, value: mine, source: 'none' };
+      const probe = { id: '\u0000probe', cropId, bedId: bed.id, date: `${positive(settings.year, new Date().getFullYear())}-06-15`, ...(v ? { varietyId: v.id } : {}) };
+      const e = computed(probe);
+      if (!e) return { mine, fallback: null, value: mine, source: 'none' };
+      const figure = v ? varietyFigure(probe, e) : null, published = guideFor(crop(cropId));
+      const base = e.catalogTiming && e.catalogTiming.activeMode === 'catalog' ? e.catalogTiming.baseDays : isTower(bed) ? positive(e.towerDays, e.baseDtm) : e.baseDtm;
+      let inBedDays = Math.max(1, Math.round(base)), source = figure || (published && !(isTower(bed) && e.towerDays > 0) ? 'guide' : 'library');
+      // A variety with no figure of its own takes whatever the crop row says.
+      if (v && !figure) { const c = timingFor(cropId, null, env); inBedDays = c.bed; source = c.mine ? 'crop-mine' : 'crop'; }
+      // The row's numbers are shown, and typed, counted from where the row says days start. `bed` is what a planting gets.
+      const c0 = crop(cropId), rule = startRule(cropId), fixed = startFixed(c0), method = isTower(bed) ? 'TP' : e.method, ct = e.catalogTiming || {};
+      const nursery = method === 'TP' && !fixed ? nurseryOf(probe, e, growingCrop(probe), bed) : 0;
+      // The supplier's figure is shown by the start it is being read with (a guess included); a number of the grower's own by the row's.
+      const read = figure === 'supplier' && !fixed && !mine, start = read ? (STARTS.includes(ct.basis) ? ct.basis : 'transplant') : rowStart(c0, v && v.cropId === cropId ? v : null, rule);
+      const by = fixed ? 'fixed' : read ? ct.basisBy : v && v.cropId === cropId && STARTS.includes(v.catalogMaturityBasis) ? 'variety' : rule.set ? 'crop' : 'none';
+      const off = inBed(0, start, method, nursery, rule.less).off;
+      const fallback = figure === 'supplier' ? ct.printed : inBedDays + off, days = mine ? Math.max(1, mine - off) : inBedDays;
+      return { mine, fallback, value: mine || fallback, bed: days, nursery, total: nursery + days, off, start, startBy: by, fixed, less: rule.less, method,
+        source, guide: source === 'guide' ? published : null, printed: figure === 'supplier' ? ct.printed : null, basis: figure === 'supplier' ? ct.basis : null };
+    }
+
+    // ── field-season rules ──
+    function fieldPlantingWindow(b, year) {
+      const g = gardenOf(b) || {}, kind = g.growingEnvironment && g.growingEnvironment.v === 1 ? g.growingEnvironment.kind : null;
+      const outdoor = kind ? kind === 'outdoor' : g.type === 'field' || (g.type === 'towers' && g.frost === true);
+      if (!b || isRack(b) || !outdoor || !Number.isInteger(year)) return { from: null, to: null };
+      const starts = [monthDayDate(year, settings.firstCoolField) || monthDayDate(year, '04-15'), monthDayDate(year, settings.firstWarmField) || monthDayDate(year, '05-01')].filter(validDate);
+      return { from: starts.length ? minDate(starts) : null, to: monthDayDate(year, settings.lastOutdoorField) || monthDayDate(year, '10-01') };
+    }
+    const rowCoverAdvance = (o, b, c) => {
+      const raw = o && o.rowCoverAdvance, n = raw == null || raw === '' ? 0 : (Number.isSafeInteger(+raw) && +raw >= 0 && (typeof raw === 'number' || (typeof raw === 'string' && raw.trim())) ? +raw : null);
+      return o && o.rowCover === true && b && !isRack(b) && !(c && c.micro) && fieldGardenFor(b).type === 'field' && n != null ? n : 0;
+    };
+    function firstFieldDate(c, b, year, options = {}, frost = true) {   // frost false: without the last spring frost's term (fieldFrostOnly)
+      if (!c || !b || !Number.isInteger(year)) return null;
+      const g = fieldGardenFor(b), starts = [], win = gWindow(g, year), category = fieldSeasonFor(c), advance = rowCoverAdvance(options, b, c);
+      const shift = d => { const earlier = addDays(d, -advance); return validDate(earlier) ? earlier : d; };
+      if (win.open) starts.push(win.open);
+      if (!isRack(b) && !c.micro && g.type === 'field' && (validMonthDay(c.firstSafeField) || category !== 'none')) {
+        starts.push(shift(monthDayDate(year, validMonthDay(c.firstSafeField) ? c.firstSafeField : settings[category === 'warm' ? 'firstWarmField' : 'firstCoolField']) || monthDayDate(year, category === 'warm' ? '05-01' : '04-15')));
+      }
+      if (frost && c.frostTender && g.frost) starts.push(shift(addDays(frostDates(year).last, -finite(g.frostOffset))));
+      const requested = s2d(options.earliestField);
+      if (validDate(requested)) starts.push(requested);
+      return starts.length ? maxDate(starts) : null;
+    }
+    const lastFieldDate = (c, b, year) => c && c.micro ? null : fieldPlantingWindow(b, year).to;
+
+    // ── harvest period ──
+    const blackoutOf = c => c.blackout === null ? null : (c.blackout || lib.blackout[c.id] || null);
+    function blackoutDates(c, year) {
+      const b = blackoutOf(c);
+      if (!b || !validMonthDay(b[0]) || !validMonthDay(b[1])) return null;
+      return { from: monthDayDate(year, b[0]), to: monthDayDate(b[1] < b[0] ? year + 1 : year, b[1]) };
+    }
+    function blackoutOverlapDays(c, a, b, v, g) {
+      if (!validDate(a) || !validDate(b) || b < a || (v && v.summerOK) || (g && gGap(g) === 'none')) return 0;
+      let n = 0;
+      for (let y = a.getFullYear() - 1; y <= b.getFullYear(); y++) {
+        const bo = blackoutDates(c, y);
+        if (!bo) continue;
+        const s = Math.max(a, bo.from), e = Math.min(b, bo.to);
+        if (e >= s) n += dayDiff(e, s) + 1;
+      }
+      return n;
+    }
+    function seasonHarvestEnd(c, b, field, p) {
+      const g = gardenOf(b) || {}, year = field.getFullYear(), ends = [new Date(year, 11, 31)], win = gWindow(g, year);
+      if (win.close) ends.push(win.close);
+      // his own last picking for the place stands for the season's end there, in place of the frost's and the crop record's; the
+      // garden's close still bounds it, since nothing is picked in a closed garden (the card says so beside the date)
+      const mine = p ? lineEnd(p, b, year) : null;
+      if (mine) ends.push(mine);
+      else {
+        if (c.frostTender && g.frost) ends.push(addDays(frostDates(year).first, finite(g.frostOffset)));
+        const custom = monthDayDate(year, c.harvestUntil);
+        if (custom) ends.push(custom);
+      }
+      return minDate(ends);
+    }
+    /** The crop line's own last picking for the place a planting is in, as a date of the year; null where none is set, or where
+     *  the planting or its variety carries a harvest window of its own (it does not follow the line). */
+    function lineEnd(p, b, year) {
+      const rule = sellRule(p.cropId), until = rule.until, env = b && !isRack(b) ? envOf(b) : '';
+      if (!until || !env || !until[env] || ownHarvest(p) || rule.pattern === 'once') return null;   // a crop cleared in one day has no last picking
+      const v = growingVariety(p);
+      return v && v.cropId === p.cropId && ownHarvest(v) ? null : monthDayDate(year, until[env]);
+    }
+    // ── the first fall frost, in open ground ──
+    /** Is a garden open ground, where a frost-tender crop dies at the first fall frost? Not under cover, whatever its frost days. */
+    function openGround(g) {
+      if (!g || !g.frost) return false;
+      const kind = g.growingEnvironment && g.growingEnvironment.v === 1 ? g.growingEnvironment.kind : null;
+      return kind ? kind === 'outdoor' : g.type === 'field' || g.type === 'towers';
+    }
+    /**
+     * Where a crop picked to the season's end stops in a place when its line sets no date there: { date, by, frost }. by: 'frost'
+     * (the first fall frost), 'cover' (the frost and the days a covered garden keeps it off), 'close' (the garden closes), 'record'
+     * (the crop record's own "picked until") or 'year' (the plan's year ends). frost: in open ground, the day the first fall frost
+     * cuts short a date set past it; null under cover. close: the day the garden closes, which ends a date set past it too (nothing
+     * is picked in a closed garden); null when it sets none. Read from the place's first space, as timingFor reads days; null with none.
+     */
+    function seasonEndOf(cropId, env, year) {
+      const c = crop(cropId), here = b => b.active !== false && (gardenOf(b) || {}).active !== false && envOf(b) === env && !isRack(b);
+      const bed = (S.beds || []).find(b => here(b) && !isCt(b)) || (S.beds || []).find(here);
+      if (!c || !bed || !Number.isInteger(year)) return null;
+      const g = gardenOf(bed) || {}, win = gWindow(g, year), ends = [[new Date(year, 11, 31), 'year']], frost = c.frostTender && g.frost ? addDays(frostDates(year).first, finite(g.frostOffset)) : null;
+      if (win.close) ends.push([win.close, 'close']);
+      if (frost) ends.push([frost, openGround(g) ? 'frost' : 'cover']);
+      const custom = monthDayDate(year, c.harvestUntil);
+      if (custom) ends.push([custom, 'record']);
+      ends.sort((a, b) => a[0] - b[0]);
+      return { date: ends[0][0], by: ends[0][1], frost: frost && openGround(g) ? frost : null, close: win.close || null };
+    }
+    /** The day the first fall frost ends a frost-tender crop's harvest in open ground, for a planting set out on `field`; null elsewhere. */
+    function frostEnd(c, b, field) {
+      const g = gardenOf(b);
+      return c && c.frostTender && b && !isRack(b) && openGround(g) ? addDays(frostDates(field.getFullYear()).first, finite(g.frostOffset)) : null;
+    }
+
+    // A perennial or established stand shares one identity across season records.
+    const turnoverDays = () => Math.max(0, Math.round(finite(settings.turnover, 7)));
+    const turnoverFor = p => {
+      if (p && p.turnover != null) return Math.max(0, Math.round(finite(p.turnover, turnoverDays())));
+      const mine = p ? sellRule(p.cropId).turnover : null;
+      return mine != null ? mine : turnoverDays();
+    };
+    const isStandingCrop = (p, r) => !!p && (p.established === true || isPerennial((r && r.c) || growingCrop(p)));
+    const standKey = p => isStandingCrop(p) ? (p.standId || p.id) : null;
+    const standMates = p => { const key = standKey(p); return [p, ...plantingsIn(p.bedId).filter(q => q !== p && standKey(q) === key)]; };
+    function standEndDate(p) {
+      if (!standKey(p)) return null;
+      const models = standMates(p), actual = models.map(clearDateOf).filter(validDate);
+      const ends = actual.length ? actual : models.map(q => s2d(q.standEnd)).filter(validDate);
+      return ends.length ? minDate(ends) : null;
+    }
+    function harvestPeriod(c, b, field, p) {
+      if (c.micro && isRack(b)) { const first = addDays(field, c.dtm); return { harvestMode: 'window', first, last: first, modeledLast: first, automaticEnd: first, harvestDays: 1, expectedDays: 1, removal: null }; }
+      const mode = harvestModeFor(c, null, p), first = addDays(field, c.dtm);
+      const automaticEnd = mode === 'season' ? seasonHarvestEnd(c, b, field, p) : addDays(first, Math.max(0, c.hw - 1));
+      const explicit = s2d(p.harvestEnd), own = validDate(explicit), modeledLast = own ? explicit : automaticEnd, removal = standEndDate(p);
+      const last = removal && removal < modeledLast ? removal : modeledLast;
+      const expectedDays = Math.max(mode === 'season' ? positive(c.yieldDays, positive(c.hw, 1)) : 0, dayDiff(automaticEnd, first) + 1);
+      // In open ground the first fall frost ends a frost-tender crop's harvest where its days would run past it (calcRaw decides,
+      // knowing what was recorded and where the planting stands). A last day of the planting's own stands over it.
+      const frost = own ? null : frostEnd(c, b, field);
+      return { harvestMode: mode, first, last, modeledLast, automaticEnd, harvestDays: Math.max(0, dayDiff(last, first) + 1), expectedDays, removal,
+        frost: frost && last > frost ? { day: frost, planned: last, plannedDays: Math.max(0, dayDiff(last, first) + 1) } : null };   // to a stand's end, where it comes first
+    }
+
+    // ── mixed beds: one planting per row range / length block ──
+    function bedSplitGeometry(p, b) {
+      const x = p && p.bedLayout;
+      if (x == null) return null;
+      if (!x || typeof x !== 'object' || Array.isArray(x) || x.v !== 1) return { issue: 'unsupported layout' };
+      const totalRows = rowsPerBedValue(p.rowsPerBed), physicalLength = Number(p.ft);
+      if (!isSoilBed(b) || typeof x.groupId !== 'string' || !x.groupId.trim() || !Number.isInteger(totalRows) || !Number.isInteger(x.rowStart) || x.rowStart < 0
+        || !Number.isInteger(x.rowCount) || x.rowCount < 1 || x.rowStart + x.rowCount > totalRows || typeof x.startFt !== 'number' || !Number.isFinite(x.startFt) || x.startFt < 0
+        || !Number.isFinite(physicalLength) || physicalLength <= 0 || x.startFt + physicalLength > capOf(b) + 1e-8 || !Number.isFinite(+p.inRow) || +p.inRow <= 0 || !Number.isFinite(+p.rowSp) || +p.rowSp <= 0) return { issue: 'layout out of range' };
+      const capacity = x.rowCount * Math.floor((physicalLength * 12 + 1e-8) / +p.inRow);
+      if (own(x, 'plantCount') && (!Number.isSafeInteger(x.plantCount) || x.plantCount < 1 || x.plantCount > capacity)) return { issue: 'plant count out of range' };
+      return { ...x, totalRows, physicalLength, fraction: x.rowCount / totalRows };
+    }
+    const splitIntersects = (a, b) => a.rowStart / a.totalRows < (b.rowStart + b.rowCount) / b.totalRows - 1e-9 && b.rowStart / b.totalRows < (a.rowStart + a.rowCount) / a.totalRows - 1e-9
+      && a.startFt < b.startFt + b.physicalLength - 1e-9 && b.startFt < a.startFt + a.physicalLength - 1e-9;
+
+    // ── the central calculation ──
+    const cache = new Map();
+    function calc(p) {
+      if (!p || typeof p !== 'object') return null;
+      if (cache.has(p)) return cache.get(p);
+      let r = sowingOn ? baseOf(p) : calcRaw(p);
+      if (r && sowingOn) {
+        // what is sown replaces the bare plant count. The base record is left as it was.
+        const sowing = sowingFor(p, r);
+        if (sowing && !sowing.error) r = { ...r, cells: sowing.cells, seeds: sowing.seeds, trays: sowing.trays, sowing };
+      }
+      cache.set(p, r);
+      return r;
+    }
+
+    // ── practical sowing: whole rows of a plug tray, and plantings of one variety sown as one batch ──
+    const sowingOn = options.sowing !== false && !!Sow;
+    const dayText = value => value && validDate(value) ? d2s(value) : '';
+    const baseCache = new Map();
+    /** The planting before sowing practice is applied: one seed-cell per buffered plant. */
+    function baseOf(p) {
+      if (baseCache.has(p)) return baseCache.get(p);
+      const r = calcRaw(p);
+      baseCache.set(p, r);
+      return r;
+    }
+    const nsHarden = () => Math.round(clamp(nonNegative(S.nursery && S.nursery.harden, 7), 0, 21));
+    /** When seedlings move out to harden off: so many days before planting, or the day recorded. */
+    function hardenStart(r) {
+      const planned = hardenPlanned(r), actual = planned ? doneOf(r.planting, 'harden') : null;
+      return actual ? s2d(actual) : planned;
+    }
+    /** The day the plan works out for hardening off, whatever was recorded for it. */
+    function hardenPlanned(r) {
+      if (!r || !r.sow || r.tw || r.established || !nsHarden() || r.field <= r.sow) return null;
+      return new Date(Math.max(r.sow, addDays(r.field, -nsHarden())));
+    }
+    // Tower seedlings are sown in the grower's rockwool sheets (98 cubes, 14 rows of 7).
+    const sheet = Sow && Sow.ROCKWOOL_SHEET;
+    const sowOptions = (p, r) => ({ id: p.id, plants: r.plants, crop: r.c, planting: p, settings, nursery: S.nursery, tower: r.tw, rack: r.rack, sheet: r.tw ? sheet : null, boughtIn: r.boughtIn === true,
+      sowDate: dayText(r.sow), plannedSowDate: dayText(r.plannedSow), fieldDate: dayText(r.field), potUpDate: dayText(potUpDate(r)), hardenDate: dayText(hardenStart(r)) });
+    function sowSingle(p, r) {
+      const plan = Sow.sowingPlan(sowOptions(p, r));
+      if (!plan || plan.error) return plan;
+      return { ...plan, batchId: 'individual:' + p.id, batch: plan, memberIds: [p.id], shared: false, allocation: false };
+    }
+    let sowBuilt = null;
+    function sowBuild() {
+      const groups = new Map(), plans = new Map(), batches = [];
+      for (const p of S.plantings || []) {
+        const r = baseOf(p);
+        if (!r || r.b.active === false || r.g.active === false) continue;
+        // a planting marked failed before it was sown is sown with nobody: it takes no cells or trays of a lot it would have shared
+        if (failedOn(p) && !['sow', 'field'].some(k => doneOf(p, k))) { plans.set(p, sowSingle(p, r)); continue; }
+        const opts = sowOptions(p, r), key = Sow.batchKey(opts, p.id);
+        if (!key) continue;
+        // sowings planned for different days stay apart even when their recorded dates happen to meet
+        const groupKey = JSON.stringify([key, opts.plannedSowDate]);
+        if (!groups.has(groupKey)) groups.set(groupKey, []);
+        groups.get(groupKey).push({ p, r, opts });
+      }
+      for (const [key, members] of groups) {
+        const result = Sow.sowingBatch({ members: members.map(x => x.opts) });
+        if (result.error) { for (const item of members) plans.set(item.p, sowSingle(item.p, item.r)); continue; }
+        const memberIds = members.map(x => x.p.id), shared = members.length > 1, batch = result.plan;
+        for (const item of members) {
+          const allocation = result.members.find(x => x.id === item.p.id);
+          plans.set(item.p, { ...batch, ...allocation, batchId: key, batch, memberIds, shared, allocation: shared, targetPlants: allocation.plants, extraCells: Math.max(0, allocation.cells - allocation.minimumCells) });
+        }
+        batches.push({ id: key, plan: batch, memberIds, members: members.map(x => ({ p: x.p, r: x.r })) });
+      }
+      if (shareTrays) shareOut(batches, plans);
+      return (sowBuilt = { plans, batches, known: new Set(S.plantings || []) });
+    }
+    /**
+     * Varieties of one crop sown the same day into the same kind of tray stand in the same trays.
+     * Each variety still fills whole rows; the trays are counted once for the lot and shared out
+     * by cells, so four varieties taking 24 rows of a 16-row tray hold two trays, not four. Seeds and cells do not change.
+     *
+     * Rockwool for the towers is freer still. A sheet is perforated, so any crops sown the same day share it (basil beside
+     * lettuce), and they need not leave for the towers on the same day. Every sheet, whole or part, rides in one open
+     * 10 × 20 tray, which is the room it takes on the bench.
+     */
+    const shareTrays = sowingOn && !(S.lrfNext && S.lrfNext.trays === 'variety');
+    function shareOut(batches, plans) {
+      const groups = new Map();
+      for (const b of batches) {
+        const plan = b.plan;
+        if (!plan || plan.legacy || plan.medium === 'pots' || !plan.cells) continue;
+        let outer;
+        try { outer = JSON.parse(b.id); } catch (_) { continue; }
+        if (!Array.isArray(outer) || typeof outer[0] !== 'string' || outer[0][0] !== '[') continue;   // a planting that stands alone has no dates to match on
+        const inner = JSON.parse(outer[0]), wool = plan.medium === 'rockwool';
+        // rockwool: the sowing day and the sheet, nothing else has to match. Plug trays: everything that makes a batch, except the variety.
+        const key = JSON.stringify([wool ? ['rockwool', inner[2], ...inner.slice(8, 14)] : inner.filter((_, i) => i !== 1), outer[1]]);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(b);
+      }
+      for (const [id, list] of groups) {
+        if (list.length < 2) continue;
+        const tray = list[0].plan.tray, cells = list.reduce((n, b) => n + b.plan.cells, 0), trays = Math.ceil(cells / tray.cells), area = tray.widthIn * tray.lengthIn;
+        const wool = list[0].plan.medium === 'rockwool';
+        const group = { id, tray, cells, trays, eq: trays * area / Sow.STANDARD_AREA_IN2, ft2: trays * area / 144, apart: list.reduce((n, b) => n + b.plan.trays, 0),
+          medium: list[0].plan.medium, crops: new Set(list.map(b => b.members[0].r.c.id)).size, carriers: wool ? trays : 0,
+          parts: list.map(b => ({ batchId: b.id, first: b.memberIds[0], cells: b.plan.cells, rows: b.plan.rowsSown })) };
+        for (const b of list) {
+          const own = b.plan, share = own.cells / cells;
+          b.plan = { ...own, trays: trays * share, eq: group.eq * share, ft2: group.ft2 * share, ownTrays: own.trays, trayGroup: group };
+          for (const m of b.members) {
+            const mine = plans.get(m.p), part = own.cells ? mine.cells / own.cells : 0;
+            plans.set(m.p, { ...mine, batch: b.plan, trays: b.plan.trays * part, eq: b.plan.eq * part, ft2: b.plan.ft2 * part, traySpace: b.plan.eq * part, trayGroup: group });
+          }
+        }
+      }
+    }
+    /** A planting's sowing: its share of a shared batch, or its own when it is not in the plan or stands alone. */
+    function sowingFor(p, r) {
+      const built = sowBuilt || sowBuild();
+      if (!built.known.has(p)) return sowSingle(p, r);
+      return built.plans.get(p) || sowSingle(p, r);
+    }
+    /** Every sowing batch in the plan: the rounded plan, and the plantings it is raised for. */
+    const sowingBatches = () => sowingOn ? (sowBuilt || sowBuild()).batches : [];
+    function plannedOutDate(p, r) {
+      const b = r.b, sh = b.shelter;
+      if (!shelterValid(b)) return null;
+      if (p.out) return validDate(s2d(p.out)) ? s2d(p.out) : null;
+      const field = r.planned || r.field, g = gardenOf(b), dt = monthDayDate(field.getFullYear(), sh.until || (g && g.open) || settings.frostLast);
+      return dt && dt > field ? dt : null;
+    }
+    const outDate = (p, r) => { const actual = doneOf(p, 'move'); return actual ? s2d(actual) : plannedOutDate(p, r); };
+
+    /**
+     * How a live-tray crop is sown, as the grower has said: { how: 'cells', cells, perCell, seeds (a tray), set } or
+     * { how: 'open', grams (a tray), set }. Nothing is assumed: a crop said to be sown in cells counts no seed until both figures are there.
+     */
+    function liveSow(c) {
+      const x = c && c.micro && c.liveSow && typeof c.liveSow === 'object' ? c.liveSow : null, grams = c && finite(c.seedG) > 0 ? +c.seedG : 0;
+      // The grower sows his tray crops by the cell (pea shoots by weight). So a crop he has said nothing about, and that has
+      // no weight to count, is taken as sown in cells; it still counts nothing until its two figures are there.
+      const how = x && (x.how === 'cells' || x.how === 'open') ? x.how : grams > 0 || !(c && c.micro) ? 'open' : 'cells';
+      if (how === 'cells') { const cells = Math.round(positive(x && x.cells, 0)), perCell = positive(x && x.perCell, 0), set = cells > 0 && perCell > 0; return { how: 'cells', cells, perCell, set, seeds: set ? cells * perCell : 0, said: !!x }; }
+      return { how: 'open', grams, set: grams > 0, said: !!x };
+    }
+    /**
+     * What a planting is started from (N2): 'plant' when it is bought in as plants or plugs, otherwise its crop's "Planted from"
+     * ('seed', 'bulb', 'clove', 'piece'). A planting of a crop raised from seed or bought in as plants may say which for itself
+     * (plantings[].startedFrom), as the first planting of a season is bought in as plugs and the later ones sown. Its crop is read
+     * as the planting holds it (growingCrop), so a planting made while its crop was set to bought-in plants keeps that. A live
+     * tray is always sown. `c` is the crop as the planting reads it, when the caller has it.
+     */
+    const SOURCES = ['seed', 'plant'];
+    function startedFrom(p, c) {
+      const held = c || (p ? growingCrop(p) : null);
+      if (!held || held.micro) return 'seed';
+      const said = held.plantingMaterial || (held.material === 'bulb' ? 'bulb' : 'seed');
+      if (!SOURCES.includes(said)) return said;
+      // nursery work recorded on it (a sowing, a potting up, a hardening off) says it was raised here, whatever else says otherwise:
+      // a sowing ticked on Tasks before a crop was bought in, or joined from another device, stays on record and can be taken back
+      if (['sow', 'potup', 'harden'].some(k => doneOf(p, k))) return 'seed';
+      return SOURCES.includes(p.startedFrom) ? p.startedFrom : said;
+    }
+    /**
+     * Is a planting bought in, so that it has no sowing, trays, mix or bench room (N2)? Where it is started from plants
+     * (startedFrom), and either the grower said so (the planting's own Seed | Bought in, or a crop he set to bought-in plants where
+     * the library sows it, or a crop of his own), or it has no nursery work to lose: no weeks in the nursery and no sowing day set
+     * by hand. A crop that is bought in only by the library's word (raspberry, blackberry), with nursery weeks given to it or a
+     * sowing day set, is raised as it was before N2, its sowing, trays and bench room kept; Seeds still counts it in plants.
+     * A crop record or a planting's record of its crop that repeats the library's word is not his choice: editing its timing writes one.
+     */
+    const libraryMaterial = new Map((lib.crops || []).map(c => [c.id, c.plantingMaterial || (c.material === 'bulb' ? 'bulb' : 'seed')]));
+    function nurseryTimed(p, c, b) {
+      if (typeof p.sowOn === 'string' && validDate(s2d(p.sowOn))) return true;
+      if (!b || isRack(b) || (c.material === 'bulb' && !isTower(b))) return false;
+      return isTower(b) ? c.ghDays > 0 : c.method === 'TP' && c.gh > 0;
+    }
+    function boughtInOf(p, given) {
+      const b = p ? plantingBed(p) : null, c = given || (p ? effective(p) : null);
+      if (!b || !c || isRack(b) || p.established === true || startedFrom(p, c) !== 'plant') return false;
+      if (p.startedFrom === 'plant') return true;
+      const said = c.plantingMaterial || (c.material === 'bulb' ? 'bulb' : 'seed'), library = libraryMaterial.get(p.cropId);
+      return library !== said || !nurseryTimed(p, c, b);
+    }
+    /** N1: a crop's own spare, percent of the plants a bed takes, or null where it has none and the farm's stands. */
+    const spareOf = c => c && c.spare !== null && c.spare !== '' && Number.isFinite(+c.spare) && +c.spare >= 0 && +c.spare <= 100 ? +c.spare : null;
+    /** N1: a cell of several seeds is one station in the bed, so no cells are sown over for germination. Only where he has said so. */
+    const stationOf = c => !!c && c.station === true && positive(c.spc, 1) > 1;
+    function calcRaw(p) {
+      const b = plantingBed(p), c = effective(p);
+      if (!b || !c || !p.date || !validDate(s2d(p.date))) return null;
+      const g = gardenOf(b) || {};
+      const planned = s2d(p.date), field = s2d(fieldDateOf(p));
+      const inRow = positive(p.inRow, positive(c.inRow, 12)), rowSp = positive(p.rowSp, positive(c.rowSp, 12));
+      // N1: a crop's own spare (crops[].spare) beats the farm's, where he has typed one; with none, the farm's as before
+      const germ = clamp(positive(c.germ, positive(settings.germ, 85)), 0.1, 100) / 100, buffer = 1 + nonNegative(spareOf(c) != null ? spareOf(c) : settings.buffer) / 100;
+      const tw = isTower(b), rack = isRack(b), ct = isCt(b), physicalLength = lenOf(p, b);
+      const split = bedSplitGeometry(p, b), layout = split && !split.issue ? split : null, len = layout ? physicalLength * layout.fraction : physicalLength;
+      let rows = 1, plants, seeds, trays = 0, cells = 0, gh = null, seedG = 0, bulbs = 0;
+      // New day entries carry an exact interval. Legacy weeks retain their date, including fractional weeks.
+      const nurseryDays = Number.isInteger(c.startDays) && c.startDays >= 0 && c.startDays / 7 === +c.gh ? c.startDays : 7 * c.gh;
+      // A cell kept as one station needs no seed over for germination.
+      const plugNeeds = () => { cells = Math.ceil(plants * buffer); seeds = Math.ceil(cells * positive(c.spc, 1) / (stationOf(c) ? 1 : germ)); trays = Math.ceil(cells / positive(c.tray, 72)); };
+
+      // A live tray is sown in cells (so many seeds a cell: its seed is counted in seeds) or broadcast in an open tray (grams a tray).
+      const live = rack && c.micro ? liveSow(c) : null;
+      if (rack && live && live.how === 'cells') { plants = len; seeds = Math.ceil(len * live.seeds - 1e-9); seedG = 0; }
+      else if (rack) { plants = len; seedG = len * (c.seedG || 0); seeds = 0; }
+      else if (ct) {
+        plants = len * positive(p.perC, positive(ctOf(b).plants, 1));
+        if (c.method === 'TP') { plugNeeds(); gh = c.gh > 0 ? addDays(planned, -nurseryDays) : null; } else seeds = Math.ceil(plants / germ);
+      } else if (tw) {
+        plants = usedSites(p, b, c); plugNeeds(); gh = c.ghDays > 0 ? addDays(planned, -c.ghDays) : null;
+      } else {
+        const chosen = rowsPerBedValue(own(p, 'rowsPerBed') ? p.rowsPerBed : c.rowsPerBed);
+        rows = layout ? layout.rowCount : Number.isFinite(chosen) ? chosen : Math.max(1, Math.floor(b.w * 12 / rowSp));
+        const fixedCount = layout && own(layout, 'plantCount');
+        plants = fixedCount ? layout.plantCount : rows * Math.floor(physicalLength * 12 / inRow);
+        if (c.method === 'TP') { plugNeeds(); gh = c.gh > 0 ? addDays(planned, -nurseryDays) : null; }
+        else seeds = fixedCount ? Math.ceil(plants / germ) : c.seedsFt ? Math.ceil(rows * physicalLength * c.seedsFt) : Math.ceil(plants / germ);
+      }
+      if (c.material === 'bulb' && !tw && !rack) { bulbs = Math.ceil(plants); seeds = 0; seedG = 0; cells = 0; trays = 0; gh = null; }
+      // Bought in as plants or plugs: nothing is sown, so no sowing day, cells, trays, seed or mix, and no room on a bench. What is
+      // bought is the plants the bed takes and the spare the plan's own plugs get, so a bought tray and a sown one give as many.
+      const boughtIn = boughtInOf(p, c);
+      const buy = boughtIn ? Math.ceil(plants * buffer - 1e-9) : 0;
+      if (boughtIn) { seeds = 0; seedG = 0; cells = 0; trays = 0; gh = null; }
+      if (p.established === true) { seeds = 0; seedG = 0; cells = 0; trays = 0; bulbs = 0; gh = null; }
+      // The day a transplant is sown can be set by hand. It holds while it falls before the day the planting goes out.
+      const sowDefault = gh, sowOwn = gh && typeof p.sowOn === 'string' && validDate(s2d(p.sowOn)) && s2d(p.sowOn) < planned ? s2d(p.sowOn) : null;
+      const plannedGh = sowOwn || gh; gh = plannedGh ? sowDateOf(p, plannedGh) : null;
+
+      const period = harvestPeriod(c, b, field, p), { first } = period;
+      const actualClear = clearDateOf(p), failure = p.workflow && p.workflow.outcome === 'failed' ? s2d(p.workflow.failureDate) : null;
+      // The frost cuts the harvest short in open ground, and what is not picked is lost (yieldOf follows the days left). Not where
+      // work is recorded (a clear or a failure says what happened), and not for a crate or tower still under shelter on the frost.
+      // a failure recorded counts with its day or without, and so does a planting marked failed (its panel's "Mark as failed…")
+      const recorded = !!actualClear || !!(p.workflow && p.workflow.outcome === 'failed') || !!failedOn(p), shelteredTill = shelterValid(b) && (tw || ct) ? outDate(p, { b, planned, field }) : null;
+      const frostCut = period.frost && !recorded && !(shelteredTill && shelteredTill > period.frost.day) && period.frost.day < period.last ? period.frost : null;
+      let last = frostCut ? frostCut.day : period.last;
+      if (validDate(failure) && failure < last) last = failure;
+      if (actualClear && actualClear < last) last = actualClear;
+      const lost = failedOn(p);
+      if (lost && addDays(lost, -1) < last) last = addDays(lost, -1);
+      const harvestDays = Math.max(0, dayDiff(last, first) + 1), days = Math.max(1, dayDiff(last, field) + 1);
+      const blackoutDays = last >= first ? blackoutOverlapDays(c, first, last, { summerOK: c.summerOK }, g) : 0;
+      const result = {
+        planting: p, b, g, c, tw, rack, ct, kind: tw ? 'tower' : rack ? 'bench' : ct ? 'containers' : 'bed',
+        established: p.established === true, layout, physicalLength, len, cap: capOf(b), partial: !tw && len < capOf(b),
+        rows, totalRows: layout ? layout.totalRows : rows, inRow, rowSp, plants, seeds, seedG, bulbs, cells, trays,
+        usedSites: tw ? plants : null, totalSites: tw ? sites(b) : null,
+        planned, field, sow: gh, plannedSow: plannedGh, sowDefault, sowSet: !!sowOwn, start: gh || field, slip: dayDiff(field, planned),
+        first, last, modeledLast: period.modeledLast, automaticEnd: period.automaticEnd, harvestMode: period.harvestMode,
+        harvestDays, expectedHarvestDays: period.expectedDays, removal: period.removal, actualClear, ...(lost ? { failed: d2s(lost) } : {}),
+        // the first fall frost ended the harvest (and nothing after it did): { day, planned: the last day it was to be picked, plannedDays }.
+        // Only a planting the frost cut carries the key, so that every other planting's reckoning reads as it did before the rule.
+        ...(frostCut ? { frostCut } : {}),
+        // bought in as plants or plugs (startedFrom): how many to buy, the spare in it. Only such a planting carries the keys.
+        ...(boughtIn ? { boughtIn: true, buy } : {}),
+        area: tw || rack || ct ? 0 : (+b.w || 0) * len, days, blackoutDays,
+        occupiedDays: actualClear ? Math.max(1, dayDiff(actualClear, field) + 1) : days + turnoverFor(p)
+      };
+      result.out = outDate(p, result);
+      if (sameDayTowerCycle(p, result) && (!actualClear || actualClear <= last)) result.occupiedDays = Math.max(1, dayDiff(last, field));
+      return result;
+    }
+
+    // ── occupancy: when and how much of a space a planting holds ──
+    function sameDayTowerCycle(p, r) {
+      const cyc = p.towerCycle;
+      return r.tw && !!cyc && cyc.v === 1 && cyc.replantSameDay === true && Number.isInteger(cyc.days) && cyc.days > 0 && p.harvestMode === 'window' && +p.hw === 1 && turnoverFor(p) === 0 && r.harvestDays === 1;
+    }
+    function occupancyFrom(p, r) {
+      if (p.established !== true) return r.field;
+      // a planting of the stand marked failed does not start it: what is left of the stand holds from its own days
+      const models = standMates(p).filter(q => q === p || !failedOn(q)), actual = models.map(q => s2d(doneOf(q, 'field') || (q.established !== true ? fieldDateOf(q) : null))).filter(validDate);
+      if (actual.length) return minDate(actual);
+      const dates = models.map(q => s2d(q.date)).filter(validDate), first = dates.length ? minDate(dates) : r.field;
+      return new Date(first.getFullYear(), 0, 1);
+    }
+    /** Last day the space is held, turnover days included. Infinity = open-ended stand. A planting marked failed holds it to the day before. */
+    function occupancyThrough(p, r) {
+      const held = heldThrough(p, r), lost = failedOn(p);
+      return lost && addDays(lost, -1) < held ? addDays(lost, -1) : held;
+    }
+    function heldThrough(p, r) {
+      if (r.rack && r.c.micro) { const end = addDays(r.first, -1), clear = clearDateOf(p); return clear && clear < end ? clear : end; }
+      if (p.workflow && p.workflow.outcome === 'failed') {
+        const shared = isStandingCrop(p, r) ? standMates(p).map(clearDateOf).filter(validDate) : [];
+        const cleared = clearDateOf(p) || (shared.length ? minDate(shared) : null);
+        if (!cleared) return Infinity;
+        return p.established === true ? cleared : new Date(Math.max(r.field, cleared));
+      }
+      if (isStandingCrop(p, r)) {
+        const end = standEndDate(p);
+        if (!end) return Infinity;
+        const cleared = standMates(p).some(q => doneOf(q, 'flip') === d2s(end));
+        return cleared ? end : addDays(end, turnoverFor(p));
+      }
+      const cleared = clearDateOf(p);
+      if (sameDayTowerCycle(p, r) && (!cleared || cleared <= r.last)) return new Date(Math.max(r.field, addDays(r.last, -1)));
+      return cleared ? new Date(Math.max(r.field, cleared)) : addDays(new Date(Math.max(r.field, r.last)), turnoverFor(p));
+    }
+    /** The last day a planting stands in its bed as crop (turnover days are not crop): Infinity for a stand that stays planted. */
+    function standsThrough(p, r) {
+      const until = (r.rack && r.c.micro) || (p.workflow && p.workflow.outcome === 'failed') ? occupancyThrough(p, r)
+        : isStandingCrop(p, r) ? (standEndDate(p) || Infinity) : (clearDateOf(p) || r.last);
+      const lost = failedOn(p);
+      return lost && addDays(lost, -1) < until ? addDays(lost, -1) : until;
+    }
+    /** The last day cropsAt shows a planting: standsThrough, less the last day of a tower cycle replanted the same day it ends,
+     *  which gives way to the next cycle in the same space (Find, js/find.js, names its days by it). */
+    function shownThrough(p, r) {
+      const until = standsThrough(p, r);
+      if (!sameDayTowerCycle(p, r)) return until;
+      const held = occupancyThrough(p, r);
+      if (!(held < until)) return until;
+      const next = plantingsIn(p.bedId).some(q => { if (q.id === p.id) return false; const x = calc(q); return !!x && x.field >= r.last && occupancyFrom(q, x) <= until; });
+      return next ? held : until;
+    }
+    /** Plantings standing in a bed on a date (turnover days are not shown as crop). */
+    function cropsAt(bedId, date) {
+      const matches = plantingsIn(bedId).map(p => ({ p, r: calc(p) })).filter(({ p, r }) => {
+        if (!r || !(occupancyFrom(p, r) <= date)) return false;
+        if (p.established === true && r.planned.getFullYear() > date.getFullYear()) return false;
+        return date <= standsThrough(p, r);
+      }).sort((a, b) => b.r.field - a.r.field);
+      const seen = new Set();
+      return matches.filter(({ p, r }) => {
+        if (sameDayTowerCycle(p, r) && occupancyThrough(p, r) < date && matches.some(({ p: q, r: x }) => q.id !== p.id && x.field >= r.last)) return false;
+        const key = standKey(p);
+        if (key && seen.has(key)) return false;
+        if (key) seen.add(key);
+        return true;
+      }).map(x => x.r).sort((a, b) => b.len - a.len || b.field - a.field);
+    }
+    // When each planting holds its space, worked out once per space: a crate group or a bench can hold a hundred plantings,
+    // and every one of them is asked about every other.
+    const heldCache = new Map();
+    function heldIn(b) {
+      let list = heldCache.get(b.id);
+      if (list) return list;
+      list = [];
+      for (const q of plantingsIn(b.id)) {
+        const r = calc(q);
+        if (r) list.push({ p: q, r, field: occupancyFrom(q, r), last: occupancyThrough(q, r), len: r.tw ? capOf(b) : r.len, key: standKey(q) });
+      }
+      heldCache.set(b.id, list);
+      return list;
+    }
+    function occupants(b, ignoreId, extra) {
+      const ignore = plantingById.get(ignoreId), ignoreStand = ignore ? standKey(ignore) : null, byStand = new Map(), out = [];
+      for (const held of heldIn(b)) {
+        if (held.p.id === ignoreId || (ignoreStand && held.key === ignoreStand)) continue;
+        const x = { p: held.p, r: held.r, field: held.field, last: held.last, len: held.len }, key = held.key;
+        if (key) {
+          const prev = byStand.get(key);
+          if (prev) { prev.field = new Date(Math.min(prev.field, x.field)); prev.last = Math.max(prev.last, x.last); prev.len = Math.max(prev.len, x.len); }
+          else { byStand.set(key, x); out.push(x); }
+        } else out.push(x);
+      }
+      for (const rest of b.restPeriods || []) {
+        if (rest.active !== false && validDate(s2d(rest.from)) && validDate(s2d(rest.to)) && rest.to >= rest.from) out.push({ field: s2d(rest.from), last: s2d(rest.to), len: capOf(b), rest: true });
+      }
+      for (const x of extra || []) if (x.bedId === b.id) out.push({ ...x, last: x.last === Infinity ? Infinity : addDays(x.last, turnoverFor(x)) });
+      return out;
+    }
+    /** Free capacity of a space over [from, to] (bed-feet, trays or containers), ignoring one planting. */
+    function roomFor(b, from, to, ignoreId, extra, candidateTurnover) {
+      if (!b || !validDate(from) || (to !== Infinity && !validDate(to)) || to < from) return 0;
+      const ignore = plantingById.get(ignoreId);
+      const proposed = candidateTurnover == null ? (doneOf(ignore, 'flip') ? 0 : turnoverFor(ignore)) : Math.max(0, Math.round(finite(candidateTurnover)));
+      const through = to === Infinity ? Infinity : addDays(to, proposed);
+      const oc = occupants(b, ignoreId, extra).filter(x => x.field <= through && x.last >= from);
+      if (isTower(b)) return oc.length ? 0 : capOf(b);
+      const L = capOf(b);
+      if (!oc.length) return L;
+      if (!(ignore && ignore.bedLayout) && plantingsIn(b.id).some(q => { if (q.id === ignoreId || !q.bedLayout) return false; const r = calc(q); return r && r.field <= through && occupancyThrough(q, r) >= from; })) return 0;
+      // The fullest moment is at the start or on a day something else arrives. Dates are compared as numbers: with a hundred
+      // plantings in one group of crates this runs a million times.
+      const n = oc.length, a = new Array(n), z = new Array(n), F = +from, T = +through;
+      for (let i = 0; i < n; i++) { a[i] = +oc[i].field; z[i] = +oc[i].last; }
+      const heldAt = t => { let sum = 0; for (let i = 0; i < n; i++) if (a[i] <= t && z[i] >= t) sum += oc[i].len; return sum; };
+      let min = Math.min(L, L - heldAt(F));
+      for (let i = 0; i < n; i++) if (a[i] > F && a[i] <= T) min = Math.min(min, L - heldAt(a[i]));
+      return min;
+    }
+    function overlap(p, q) {
+      if (p.bedId !== q.bedId || p.id === q.id || (standKey(p) && standKey(p) === standKey(q))) return false;
+      const a = calc(p), b = calc(q);
+      if (!a || !b) return false;
+      return occupancyFrom(p, a) <= occupancyThrough(q, b) && occupancyFrom(q, b) <= occupancyThrough(p, a);
+    }
+    function splitOverlaps(p, r) {
+      if (!r || !r.layout) return [];
+      return plantingsIn(p.bedId).filter(q => {
+        if (q === p || q.id === p.id) return false;
+        const t = calc(q);
+        return t && t.layout && t.field <= occupancyThrough(p, r) && occupancyThrough(q, t) >= r.field && splitIntersects(r.layout, t.layout);
+      });
+    }
+
+    // ── planning flags ──
+    /** The field warning of a planting that goes in before its first field day: its text, or null. frost false: as if the last spring frost set no day. */
+    function fieldStartWarning(p, r, frost = true) {
+      const g = r.g || {}, od = outDate(p, r), covered = !!od, category = fieldSeasonFor(r.c), firstField = firstFieldDate(r.c, r.b, r.field.getFullYear(), p, frost);
+      if (!p.established && g.type === 'field' && (category !== 'none' || validMonthDay(r.c.firstSafeField)) && firstField && r.field < firstField && !(covered && od >= firstField)) {
+        return `${validMonthDay(r.c.firstSafeField) ? 'Crop-specific' : category === 'warm' ? 'Warm-season' : 'Cool-season'} field planting starts ${d2s(firstField)} here; this goes in ${d2s(r.field)}.`;
+      }
+      return null;
+    }
+    /** A planting early for its first field day only because of the last spring frost: that field warning's text; null otherwise (the frost rule, #100). */
+    function fieldFrostOnly(p, r) {
+      r = r || calc(p);
+      if (!r) return null;
+      const t = fieldStartWarning(p, r);
+      return t && !fieldStartWarning(p, r, false) ? t : null;
+    }
+    /** @returns {{k:string,t:string}[]} k = field | frost | closed | season | rotation | overlap | timing | outcome */
+    function warnings(p, r) {
+      r = r || calc(p);
+      if (!r) return [];
+      const out = [], g = r.g || {}, od = outDate(p, r), covered = !!od, year = r.field.getFullYear();
+      const coverAdvance = rowCoverAdvance(p, r.b, r.c), early = fieldStartWarning(p, r);
+      if (early) out.push({ k: 'field', t: early });
+      const outdoorField = shelterValid(r.b) && (isTower(r.b) || isCt(r.b)) ? outDate(p, r) || r.field : r.field, lastOutdoor = lastFieldDate(r.c, r.b, outdoorField.getFullYear());
+      if (!p.established && lastOutdoor && outdoorField > lastOutdoor) out.push({ k: 'field', t: `Outdoor planting ends ${d2s(lastOutdoor)}; this goes in ${d2s(outdoorField)}.` });
+      if (failedOn(p)) out.push({ k: 'outcome', t: `Marked failed ${p.failed.on}: its bed is free from that day.` });
+      else if (p.workflow && p.workflow.outcome === 'failed') out.push({ k: 'outcome', t: `Crop failure recorded ${p.workflow.failureDate}.` });
+      else if (!isCoverCrop(r.c) && r.harvestDays === 0 && !r.frostCut) out.push({ k: 'timing', t: `First harvest (${d2s(r.first)}) falls after the harvest period ends (${d2s(r.last)}).` });
+      if (!isCoverCrop(r.c) && r.harvestMode === 'season' && r.harvestDays > 0 && r.harvestDays < positive(r.c.yieldDays, positive(r.c.hw, 1)) && !r.frostCut) {   // the frost's own note says it when it cuts
+        out.push({ k: 'season', t: `Only ${r.harvestDays} harvest days remain of a ${r.expectedHarvestDays}-day season; yield is reduced in proportion.` });
+      }
+      if (!isCoverCrop(r.c) && p.harvestEnd && r.harvestMode === 'season' && r.last > r.automaticEnd) out.push({ k: 'season', t: `Harvest end ${d2s(r.last)} runs past the automatic season end ${d2s(r.automaticEnd)}.` });
+      if (r.frostCut && !isCoverCrop(r.c)) {
+        const fc = r.frostCut, once = sellRule(p.cropId).pattern === 'once';
+        out.push({ k: 'frost', t: !r.harvestDays ? `Ready ${d2s(r.first)}, after the first frost (${d2s(fc.day)}): nothing is picked.`
+          : once ? `Cleared before the first frost (${d2s(fc.day)}), which ends its harvest days.`
+            : `The first frost (${d2s(fc.day)}) ends its harvest: ${r.harvestDays} of ${fc.plannedDays} days are picked, and the yield follows.` });
+      }
+      // E2c part 2: something it sells first picked before its days to harvest, and a young stand's share, said quietly
+      if (!isCoverCrop(r.c)) {
+        const y = yieldOf(p, r), parts = y ? soldOf(p, r, y) : null;
+        for (const x of parts || []) {
+          if (x.thing && x.age && x.age.season === 0 && +x.first !== +r.first) out.push({ k: 'stand', t: `${x.name} first picked ${d2s(x.first)}, before the stand is planted (${x.age.year}): none counted that year.` });
+          if (!x.asked) continue;
+          // what was asked and what applies, with the day it goes into its bed named: never a number that is not so (Codex on #83)
+          out.push({ k: 'pick', t: x.ahead === x.asked ? `${x.name} first picked ${d2s(x.first)}, ${x.ahead} day${x.ahead === 1 ? '' : 's'} before its days to harvest (${d2s(r.first)}).`
+            : x.ahead ? `${x.name} first picked ${d2s(x.first)}, ${x.ahead} of the ${x.asked} days early asked: it goes into its bed ${d2s(r.field)}.`
+              : `${x.name}: ${x.asked} days early asked; none can apply: it goes into its bed ${d2s(r.field)} and is first picked with ${r.c.name} on ${d2s(x.first)}.` });
+        }        if (y && y.age && y.age.season === 0) out.push({ k: 'stand', t: `First picked ${d2s(r.first)}, before the stand is planted (${y.age.year}): none counted that year.` });
+        else if (y && y.age && y.age.season < 3) out.push({ k: 'stand', t: y.age.share > 0 ? `Planted in ${y.age.year}, its ${y.age.season === 1 ? 'first' : 'second'} season: ${Math.round(y.age.share * 10) / 10}% of a mature stand’s yield.` : `Planted in ${y.age.year}, its ${y.age.season === 1 ? 'first' : 'second'} season: nothing is picked.` });
+      }
+      if (r.c.frostTender && g.frost) {
+        const exposed = od && od > r.field ? od : r.field;
+        if (exposed <= r.last) {
+          const off = finite(g.frostOffset), spring = addDays(frostDates(exposed.getFullYear()).last, -off - coverAdvance);
+          if (exposed < spring) out.push({ k: 'frost', t: `Goes out ${d2s(exposed)}, before the last-frost planning date ${d2s(spring)} in ${g.name}.` });
+          const fall = addDays(frostDates(r.last.getFullYear()).first, off);
+          if (r.last > fall) out.push({ k: 'frost', t: `Harvest runs past the first frost (${d2s(fall)}).` });
+        }
+      }
+      const win = gWindow(g, year);
+      if (win.open && r.field < win.open && !(covered && od >= win.open)) out.push({ k: 'closed', t: `${g.name} opens ${d2s(win.open)}; this goes in ${d2s(r.field)}.` });
+      const winEnd = gWindow(g, r.last.getFullYear()).close;
+      if (winEnd && r.last > winEnd) out.push({ k: 'closed', t: `${g.name} closes ${d2s(winEnd)}; harvest runs to ${d2s(r.last)}.` });
+      if (r.blackoutDays > 0) out.push({ k: 'season', t: `${r.blackoutDays} of ${dayDiff(r.last, r.first) + 1} harvest days fall in ${r.c.name}'s summer gap; expect bolting or bitterness.` });
+
+      const ct = r.c.catalogTiming;
+      if (ct && ct.inferredBasis && ct.conversion === 'seed-minus-nursery') {
+        out.push({ k: 'model', t: `Maturity is a guess: the supplier prints ${ct.printed} days without saying from when. Its page text mentions sowing, so ${ct.nurseryDays} nursery days were subtracted, leaving ${ct.baseDays}. Say what this variety's days are counted from.` });
+      }
+      const prev = plantingsIn(p.bedId).filter(q => q.id !== p.id).map(q => ({ q, x: calc(q) })).filter(x => x.x && x.x.field < r.field).sort((a, b) => b.x.field - a.x.field)[0];
+      const years = settings.rotationYears || 3;
+      if (prev && !r.tw && !r.rack && !r.ct && prev.x.c.family === r.c.family && prev.x.c.id !== r.c.id && prev.x.c.family !== 'Cover crop' && dayDiff(r.field, prev.x.field) < 365 * years) {
+        out.push({ k: 'rotation', t: `${r.c.family} follows ${prev.x.c.name} (${d2s(prev.x.field)}) in this bed within ${years} years.` });
+      }
+      if (!r.tw) {
+        const room = roomFor(r.b, occupancyFrom(p, r), occupancyThrough(p, r), p.id, null, 0), u = capUnit(r.b);
+        if (room < r.len - 0.01) out.push({ k: 'overlap', t: room <= 0 ? `Overlaps another planting here (turnover days count).` : `Only ${Math.max(0, Math.floor(room))} ${u} free while these ${+r.len.toFixed(2)} ${u} are in use.` });
+      } else if (plantingsIn(p.bedId).some(q => overlap(p, q))) out.push({ k: 'overlap', t: 'Overlaps another planting in this tower.' });
+      if (r.layout && splitOverlaps(p, r).length && !out.some(w => w.k === 'overlap')) out.push({ k: 'overlap', t: 'Row/block allocations overlap in the bed.' });
+      return out;
+    }
+
+    // ── footprints and guard rails ──
+    // A planting in a soil bed covers a rectangle:
+    // feet along the bed and a share of its width. Two plantings collide when they
+    // hold the same ground at the same time. Benches and container groups still
+    // share by count; a tower is held whole.
+    function footprint(p, r) {
+      if (!r || !isSoilBed(r.b)) return null;
+      if (r.layout) {
+        const y = r.layout;
+        return { a0: y.startFt, a1: y.startFt + r.physicalLength, x0: y.rowStart / y.totalRows, x1: (y.rowStart + y.rowCount) / y.totalRows, rows: { start: y.rowStart, count: y.rowCount, total: y.totalRows } };
+      }
+      const len = r.physicalLength, a0 = len >= r.cap - 1e-6 ? 0 : Math.max(0, finite(p.startFt));
+      return { a0, a1: a0 + len, x0: 0, x1: 1, rows: null };
+    }
+    const rectsCross = (f, g) => f.a0 < g.a1 - 1e-6 && g.a0 < f.a1 - 1e-6 && f.x0 < g.x1 - 1e-6 && g.x0 < f.x1 - 1e-6;
+    /**
+     * Bench room is shown as a load and never enforced. So nothing is ever "too long" or "booked twice" on the stand-in space
+     * live trays are filed under, on a bench that has no tray count of its own (a stand-in by another name), or for a tray
+     * batch made from weekly demand wherever it stands.
+     */
+    const unbounded = (p, b) => isPool(b) || (isRack(b) && (!(capOf(b) > 0) || !!(p && p.liveTray)));
+    /** Does a planting ask for more than its space holds? */
+    function overflow(p, r) {
+      if (!r || r.tw || unbounded(p, r.b)) return false;
+      const f = footprint(p, r);
+      return f ? f.a1 > r.cap + 1e-6 : r.len > r.cap + 1e-6;
+    }
+    /** Everything that holds part of a space at some point in [from, through], and the part it holds. */
+    function holders(b, from, through, ignoreId) {
+      const ignore = plantingById.get(ignoreId), ignoreStand = ignore ? standKey(ignore) : null, out = [], cap = capOf(b);
+      for (const held of heldIn(b)) {
+        if (held.p.id === ignoreId || (ignoreStand && held.key === ignoreStand)) continue;
+        if (held.field <= through && held.last >= from) out.push({ p: held.p, r: held.r, from: held.field, through: held.last, rect: footprint(held.p, held.r), len: held.len });
+      }
+      for (const rest of b.restPeriods || []) {
+        const a = s2d(rest.from), z = s2d(rest.to);
+        if (rest.active !== false && validDate(a) && validDate(z) && z >= a && a <= through && z >= from) out.push({ rest: true, from: a, through: z, rect: { a0: 0, a1: cap, x0: 0, x1: 1, rows: null }, len: cap });
+      }
+      return out;
+    }
+    /** What a planting, saved or proposed, collides with. */
+    function conflicts(p, r) {
+      r = r || calc(p);
+      if (!r || unbounded(p, r.b)) return [];
+      const from = occupancyFrom(p, r), through = occupancyThrough(p, r), others = holders(r.b, from, through, p.id);
+      if (!others.length || r.tw) return others;
+      const mine = footprint(p, r);
+      if (mine) return others.filter(o => rectsCross(mine, o.rect));
+      return roomFor(r.b, from, through, p.id, null, 0) >= r.len - 0.01 ? [] : others;
+    }
+    /** Work out a planting that is not in the plan (yet), without caching it. */
+    const evaluate = draft => calcRaw(draft);
+    /** Check a proposed planting against the guard rails. */
+    function fit(draft) {
+      const r = calcRaw(draft);
+      if (!r) return { ok: false, r: null, blockers: [], over: false };
+      const blockers = conflicts(draft, r), over = overflow(draft, r);
+      return { ok: !blockers.length && !over, r, from: occupancyFrom(draft, r), through: occupancyThrough(draft, r), blockers, over, rect: footprint(draft, r) };
+    }
+    /** Occupied length and free length of a space on one date. */
+    function bedStatus(b, date) {
+      const here = cropsAt(b.id, date), cap = capOf(b);
+      const used = isTower(b) ? (here.length ? cap : 0) : Math.min(cap, here.reduce((a, r) => a + (r.len || 0), 0));
+      // Turnover days after the last harvest still hold the bed.
+      const resting = !here.length && plantingsIn(b.id).some(p => { const r = calc(p); return r && occupancyFrom(p, r) <= date && date <= occupancyThrough(p, r); });
+      return { crops: here, cap, used, free: Math.max(0, cap - used), resting };
+    }
+    // ── heated bench room in use ──
+    const ctFt2 = ct => { const [w, l] = ctDims(ct); return w * l; };
+    function potUpDate(r) {
+      const planned = potUpPlanned(r), actual = planned ? doneOf(r.planting, 'potup') : null;
+      return actual ? s2d(actual) : planned;
+    }
+    /** The day the plan works out for potting up, whatever was recorded for it. */
+    function potUpPlanned(r) {
+      if (!r || !r.sow || r.c.prop !== 'potup' || r.tw || r.established) return null;
+      return addDays(r.sow, Math.round(Math.max(0, finite(r.c.potUpWk, 2)) * 7));
+    }
+    // A capacity chosen on the nursery card applies to both the bench and the stock of carriers.
+    // Plans from before that choice retain the bench's crop value and Supplies' historical default.
+    function carrierSize(c, supplies = (S.lrfNext || {}).supplies) {
+      if (c && [10, 15].includes(c.carrierSize)) return c.carrierSize;
+      return supplies && [10, 15].includes(supplies.carrierSize) ? supplies.carrierSize : null;
+    }
+    const potsPerCarrier = c => carrierSize(c) || Math.max(1, Math.round(positive(c.perCarrier, 10)));
+    /**
+     * What one planting's seedlings take up on a date: trays, or carriers of pots once potted up.
+     * A planting in a shared batch takes its share of the batch's whole trays or whole carriers.
+     */
+    function propOf(r, date) {
+      if (!r || !r.sow || !r.cells) return null;
+      const c = r.c, pd = potUpDate(r), plan = r.sowing, pot = !r.tw && (c.prop === 'pot' || (c.prop === 'potup' && (!date || (pd && date >= pd))));
+      if (pot) {
+        const per = potsPerCarrier(c), size = positive(c.potSize, 4.5), cells = plan && plan.potUpCells != null ? plan.potUpCells : r.cells;
+        const batchCells = plan && plan.batch && plan.batch.potUpCells != null ? plan.batch.potUpCells : cells;
+        const n = plan && plan.shared && batchCells ? Math.ceil(batchCells / per) * cells / batchCells : Math.ceil(cells / per), ft2 = n * size * size * per / 144;
+        return { kind: 'pot', n, eq: ft2 / TRAY_FT2, ft2 };
+      }
+      const n = plan && plan.trays != null ? plan.trays : (r.trays || Math.ceil(r.cells / positive(c.tray, 72)));
+      return { kind: r.tw ? 'rockwool' : 'tray', n, eq: plan && plan.eq != null ? plan.eq : n, ft2: plan && plan.ft2 != null ? plan.ft2 : n * TRAY_FT2 };
+    }
+    let benchItemsCache = null;
+    /** Everything that stands on a heated bench at some time: live trays, seedlings, and crates sheltered until they move out. */
+    function benchItems() {
+      if (benchItemsCache) return benchItemsCache;
+      const items = [];
+      for (const p of S.plantings) {
+        const r = calc(p);
+        if (!r || r.b.active === false || r.g.active === false) continue;
+        const failure = failedOn(p) || (p.workflow && p.workflow.outcome === 'failed' ? s2d(p.workflow.failureDate) : null), propEnd = validDate(failure) && failure < r.field ? failure : r.field;
+        if (r.rack && r.c.micro && r.b.liveTrayPool) { const to = addDays(occupancyThrough(p, r), 1); if (to > r.field) items.push({ p, r, kind: 'live', from: r.field, to, n: r.len, eq: r.len }); }
+        if (r.sow && r.cells && r.sow < propEnd) items.push({ p, r, kind: 'prop', from: r.sow, to: propEnd });
+        if (r.ct && r.b.shelter && r.b.shelter.gardenId === 'nursery' && r.out && r.out > r.field) {
+          const lost = failedOn(p), out = lost && lost < r.out ? lost : r.out, to = r.actualClear && r.actualClear < out ? addDays(r.actualClear, 1) : out;   // a crate that failed under shelter leaves the bench that day
+          if (to > r.field) items.push({ p, r, kind: 'crate', from: r.field, to, n: r.len, eq: r.len * ctFt2(ctOf(r.b)) / TRAY_FT2, floor: !cratesOnBenches });
+        }
+      }
+      return (benchItemsCache = items);
+    }
+    /** Heated bench room on one day, in tray spaces: what is there by kind, the total, and what the benches hold. */
+    function benchDay(date, withLocations = false) {
+      const row = { date: new Date(date), cap: heatedTraySpaces(), live: 0, crate: 0, tray: 0, pot: 0, rockwool: 0, total: 0, harden: 0, cool: 0, floorCrates: 0, items: [] };
+      const hard = { live: 0, crate: 0, tray: 0, pot: 0, rockwool: 0 }, cool = { live: 0, crate: 0, tray: 0, pot: 0, rockwool: 0 };
+      for (const it of benchItems()) {
+        if (date < it.from || date >= it.to) continue;
+        if (it.floor) { row.floorCrates += it.n; continue; }   // under cover, but standing on the floor: no bench room
+        const u = it.kind === 'prop' ? propOf(it.r, date) : { kind: it.kind, n: it.n, eq: it.eq };
+        if (!u) continue;
+        // from the day hardening off starts (planned, or recorded) a seedling can stand outside
+        const hs = it.kind === 'prop' ? hardenStart(it.r) : null, hardening = !!hs && date >= hs;
+        // a crop grown on without heat stands on the unheated benches by rule, hardening or not
+        const byRule = !hardening && it.kind === 'prop' && coolOn(it.r, date);
+        row[u.kind] += u.eq; row.total += u.eq; row.items.push({ p: it.p, r: it.r, kind: u.kind, n: u.n, eq: u.eq, harden: hardening, cool: byRule, ...(withLocations ? {release:it.to} : {}) });
+        if (hardening) { hard[u.kind] += u.eq; row.harden += u.eq; } else if (byRule) { cool[u.kind] += u.eq; row.cool += u.eq; }
+      }
+      // Where it all stands. What is grown on without heat is on the unheated benches. What hardens off goes onto the
+      // unheated benches too, as far as they have room left, then outside, and what fits on neither stays under heat.
+      // Everything else is under heat. A load, never a rule: only a crop sent to the unheated benches can put them over.
+      const room = benchRoom(date), un = Math.min(row.harden, Math.max(0, room.unheated - row.cool)), out = Math.min(row.harden - un, room.outside), part = n => row.harden > 0 ? n / row.harden : 0;
+      const pool = (cap, used, of) => { const p = { cap, used, over: Math.max(0, used - cap) }; for (const k of Object.keys(hard)) p[k] = of(k); return p; };
+      row.hardenIn = row.harden - un - out;   // hardening off, and still under heat for want of room
+      row.pools = {
+        heated: pool(room.heated, row.total - row.cool - un - out, k => row[k] - cool[k] - hard[k] * part(un + out)),
+        unheated: pool(room.unheated, row.cool + un, k => cool[k] + hard[k] * part(un)),
+        outside: pool(room.outside, out, k => hard[k] * part(out)) };
+      if (withLocations) {
+        for (const item of row.items) {
+          const unheated = item.cool ? item.eq : item.harden ? item.eq * part(un) : 0;
+          const outside = item.harden ? item.eq * part(out) : 0;
+          item.space = {unheated, outside, heated:Math.max(0, item.eq - unheated - outside)};
+        }
+      }
+      row.over = row.pools.heated.over;
+      return row;
+    }
+    /**
+     * The trays themselves, on one day: plug trays by kind, the open 10 × 20 trays that carry rockwool sheets, and live trays.
+     * A lot counts whole trays for as long as any of it is still in the nursery; once seedlings are potted up they are in pots.
+     */
+    function traysOn(date) {
+      const plug = new Map(), lots = new Map();
+      let carriers = 0, live = 0;
+      for (const it of benchItems()) {
+        if (date < it.from || date >= it.to) continue;
+        if (it.kind === 'live') { live += it.n; continue; }
+        if (it.kind !== 'prop') continue;
+        const u = propOf(it.r, date), plan = it.r.sowing;
+        if (!u || u.kind === 'pot') continue;
+        const tray = plan && plan.tray, key = plan && plan.trayGroup ? plan.trayGroup : plan && plan.batchId ? plan.batchId : it.p.id;
+        const lot = lots.get(key) || { n: 0, wool: u.kind === 'rockwool', name: tray ? tray.name : `${positive(it.r.c.tray, 72)}-cell plug tray`, id: tray ? tray.id : 'tray-' + positive(it.r.c.tray, 72) };
+        lot.n += u.n; lots.set(key, lot);
+      }
+      for (const lot of lots.values()) {
+        const n = Math.ceil(lot.n - 1e-9);
+        if (lot.wool) carriers += n; else { const row = plug.get(lot.id) || { id: lot.id, name: lot.name, n: 0 }; row.n += n; plug.set(lot.id, row); }
+      }
+      return { date: new Date(date), plug: [...plug.values()].sort((a, b) => b.n - a.n), carriers, live, flats: carriers + live };
+    }
+
+    // ── what a planting is expected to yield ──
+    const cropUnits = () => (S.cropUnits && typeof S.cropUnits === 'object' ? S.cropUnits : {});
+    /** The unit a crop is counted and sold in: trays for microgreens, else the farm's own unit for it, else the crop's. */
+    const recordUnit = c => String((cropUnits()[c.id] && cropUnits()[c.id].base) || c.baseUnit || 'each');
+    const unitOf = (c, v) => !c ? 'each' : c.micro ? 'tray' : String((v && v.cropId === c.id && sellVRule(v.id).unit) || sellRule(c.id).unit || recordUnit(c));
+    /** What one unit sells for: the planting's own price, the variety's line, the crop's line, the crop's record. */
+    function priceOf(p, c, v) {
+      if (p && p.price != null && p.price !== '') return nonNegative(p.price);
+      const mine = v && v.cropId === c.id ? sellVRule(v.id).price : null, crops = sellRule(c.id).price;
+      return mine != null ? mine : crops != null ? crops : nonNegative(c.price);
+    }
+    /**
+     * Marketable yield of one planting over its whole harvest: how many of what it is counted by (plants, bed-feet, trays,
+     * containers) × yield each × the marketable share × the part of the expected harvest period that is really there.
+     * Live trays are sown to order, so a tray sown is a tray to sell: no share is taken off.
+     */
+    function yieldOf(p, r) {
+      r = r || calc(p);
+      if (!r || isCoverCrop(r.c)) return null;
+      const c = r.c, own = p.yield != null && p.yield !== '', liveTray = r.rack && !!c.micro, rule = sellRule(p.cropId);
+      const saved = variety(p.varietyId), v = saved && saved.cropId === p.cropId ? saved : null, env = liveTray ? '' : envOf(r.b);
+      const fromV = !own && v && env ? listedYield('varieties', v.id, env) : null, fromC = !own && fromV == null && env ? listedYield('crops', p.cropId, env) : null, mine = fromV != null ? fromV : fromC;
+      const basis = r.rack ? 'tray' : r.ct ? (p.yieldBasis === 'container' ? 'container' : 'plant') : c.yBasis === 'ft' && !r.tw ? 'ft' : 'plant';
+      const count = basis === 'tray' || basis === 'container' || basis === 'ft' ? r.len : r.plants;
+      // A planting's own yield is a total, as it always was, and is worked out as it always was. A figure that follows the list is in
+      // the crop's pattern: a total, or what is picked each week (then a longer harvest gives more, and a shorter one less).
+      const pattern = liveTray ? 'spread' : rule.pattern || 'spread', weekly = pattern === 'weekly' && !own, nominal = nominalDays(c);
+      // What is planted to be picked in July counts in July: nothing is taken off for a harvest day inside a crop's "summer gap".
+      // A crop cleared in one day loses nothing to a frost that comes after the day it is ready.
+      const mk = liveTray || sellsAll ? 1 : rule.share != null ? rule.share / 100 : clamp(finite(c.mk, 0.9), 0, 1), part = clamp(pickedDays(r, pattern) / Math.max(1, r.expectedHarvestDays), 0, 1);
+      const set = liveTray || (c.yield != null && c.yield !== '' && Number.isFinite(+c.yield)) || own || mine != null;
+      const figure = liveTray ? 1 : nonNegative(own ? p.yield : mine != null ? mine : c.yield);
+      const perWeek = weekly ? (mine != null ? mine : figure * 7 / nominal) : null, each = weekly ? perWeek * r.harvestDays / 7 : figure;
+      // the crop's own figure on the list, where it says its rows or its spacing (E2d); a variety's figure, a planting's own and the crop's record say neither
+      const cell = fromC != null ? listedCell('crops', p.cropId, env) : null, scale = heldScale(cell, basis, r), soil = !r.tw && !r.ct && !r.rack, rowsFor = basis === 'ft' && cell && soil ? forRows(cell.rows) : null, inRowFor = basis === 'plant' && cell && soil ? forInRow(cell.inRow) : null;
+      // a young stand gives its share of the list's yield; a yield of the planting's own is his for that planting, and stands
+      const age = own || liveTray ? null : standAge(p, r), young = age ? age.share / 100 : 1;
+      return { basis, count, per: each, mk, part: weekly ? 1 : part, units: count * each * mk * (weekly ? 1 : part) * young * scale, scale, ...(rowsFor ? { rowsFor, rowFeet: r.rows * r.physicalLength, perRowFt: each / rowsFor } : {}), ...(inRowFor ? { inRowFor } : {}), ...(age ? { age } : {}), unit: unitOf(c, v), set, own, price: priceOf(p, c, v),
+        pattern: own && pattern === 'weekly' ? 'spread' : pattern, perWeek, nominal, by: own ? 'own' : fromV != null ? 'variety' : fromC != null ? 'crop' : 'default', keep: liveTray ? 0 : rule.keep || 0 };
+    }
+    /**
+     * The days a thing is first picked before a planting's own first picking: its `before`, but never so many that it would be
+     * picked before the planting is in its bed (it is first picked the day after at the earliest), and none for a planting that
+     * is not picked at all. 0 where it has none.
+     */
+    const aheadOf = (t, r) => t && t.before && r && r.harvestDays > 0 ? Math.max(0, Math.min(t.before, dayDiff(r.first, r.field) - 1)) : 0;
+    // ── a cane stand by its age (E2c part 2) ──
+    // A stand gives less while it is young. Published figures for the share of a mature stand's yield it gives the year it is planted
+    // and the year after, for the crops whose name says what they are (as isPerennial reads it). They count only for a stand whose
+    // year he typed on its planting (`plantedIn`), and his own figures on the crop's card (`assumptions.sell[crop].young`) replace
+    // them. An empty year is a mature stand, as before. From the third year a stand gives all of it.
+    //   raspberry   0, 80   Johnny's Selected Seeds, raspberry growing instructions (8859): summer-bearing canes are not picked
+    //                       the year they are planted. University of Idaho, Raspberries: 1991 production costs in Northern Idaho
+    //                       (Levi et al., 1992), for a commercial planting: 5,200 lb an acre the second year against 6,500 in full
+    //                       production. Fall-bearing raspberries crop the first fall (Johnny's): there the grower types his own.
+    //   blackberry  0, 80   NC State, Safley, Boldea and Fernandez (2006), costs of producing blackberries in the southeastern US,
+    //                       for a commercial planting: 0 lb an acre the year planted, 10,000 the second, 12,500 from the third.
+    const YOUNG = [
+      { name: /raspberr/i, shares: [0, 80], said: ['Johnny’s Selected Seeds (Maine), its raspberry growing instructions: summer-bearing canes are not picked the year they are planted. Fall-bearing ones crop the first fall: type your own',
+        'University of Idaho, a commercial planting in Northern Idaho (1992 costs): 5,200 lb an acre the second year, against 6,500 in full production'] },
+      { name: /blackberr/i, shares: [0, 80], said: ['NC State, commercial plantings in the southeastern US (2006 costs): no picking the year they are planted',
+        'NC State, the same budget: 10,000 lb an acre the second year, against 12,500 from the third'] }];
+    /** A perennial crop's shares for a young stand: two cells, each { mine, fallback, value }; null for a crop that is not perennial. */
+    function youngFor(cropId) {
+      const c = crop(cropId);
+      if (!c || !isPerennial(c) || c.micro || isCoverCrop(c)) return null;
+      const seed = YOUNG.find(x => x.name.test(c.name || '')), mine = sellRule(cropId).young;
+      return [0, 1].map(i => { const m = mine ? mine[i] : null, fallback = seed ? seed.shares[i] : null; return { mine: m, fallback, value: m != null ? m : fallback, source: seed ? seed.said[i] : null }; });
+    }
+    /**
+     * How old a stand is: { year, season, share } for a planting of a perennial crop whose year he typed, where `season` is 1 in the
+     * year it was planted, 2 the year after, 3 from then on, counted to the year it is picked in, and `share` the percent of a mature
+     * stand's yield it gives then: 0 in a year before it is planted (season 0). null where no year is typed (a mature stand, as before).
+     * `year`: the year to count to, where not the year of the planting's first picking (something else it sells, picked earlier).
+     */
+    function standAge(p, r, year) {
+      r = r || calc(p);
+      const y = p && p.plantedIn, at = year != null ? year : r && r.first instanceof Date ? r.first.getFullYear() : null;
+      if (!r || !Number.isInteger(y) || y < 1900 || at == null || !isPerennial(r.c)) return null;
+      // picked in a year before the stand is planted (its date moved, or something it sells picked early across the New Year): nothing
+      // is counted from it that year, and its season is 0, so that the screens say so
+      if (y > at) return { year: y, season: 0, share: 0, at };
+      const season = Math.min(3, at - y + 1), cell = season < 3 ? (youngFor(p.cropId) || [])[season - 1] : null;
+      return { year: y, season, share: cell && cell.value != null ? cell.value : 100, at };
+    }
+    /**
+     * The earliest year a stand is picked in: that of its first picking, or of something else its crop sells picked before it. The
+     * latest year planted the stand's box takes (a year after its earliest picking is no year for it).
+     */
+    function standYear(p, r) {
+      r = r || calc(p);
+      if (!r || !(r.first instanceof Date)) return null;
+      // the things it is picked for, as soldOf gives them (#84): its bed's place thing where one counts, else the bed's by grownFor
+      const env = envOf(r.b), list = thingsOf(p.cropId).filter(t => t.counts), there = list.find(t => t.from === 'place' && t.place === env), g = grownFor(p);
+      const early = there ? [there] : g === 'first' ? [] : list.filter(t => t.from === 'bed' && (!g || g === t.id));
+      const ahead = early.reduce((n, t) => Math.max(n, aheadOf(t, r)), 0);
+      return (ahead ? addDays(r.first, -ahead) : r.first).getFullYear();
+    }
+    /**
+     * The days a planting is picked, for the screens that say "picking" (the map, the bed's season): a list of windows [from, to], in
+     * order, joined where they touch. Where what it is grown for has a day before or a stand's age in it (E2c part 2), the own days of
+     * each sold part that gets something (not one picked before its stand is planted, nor one with a share or an amount of 0); a gap
+     * between two parts stays a gap. Otherwise its harvest period, as before. Empty where it is not picked.
+     */
+    function pickWindows(p, r) {
+      r = r || calc(p);
+      if (!r || !(r.harvestDays > 0)) return [];
+      const y = yieldOf(p, r), parts = y ? soldOf(p, r, y) || [y] : null;
+      if (!parts || !parts.some(x => x && (x.asked || x.age))) return [[r.first, r.last]];
+      const list = parts.filter(x => x && x.units > 0 && !(x.age && !(x.age.share > 0))).map(x => [x.first || r.first, x.last || r.last]).sort((a, b) => a[0] - b[0]), out = [];
+      for (const [a, b] of list) { const last = out[out.length - 1]; if (last && +a <= +addDays(last[1], 1)) { if (b > last[1]) last[1] = b; } else out.push([a, b]); }
+      return out;
+    }
+    /** The first day a planting is picked, for those screens: its first window's. */
+    const pickedFrom = (p, r) => { const w = pickWindows(p, r); return w.length ? w[0][0] : (r || calc(p) || {}).first || null; };
+    /** Is a planting being picked on a day, for those screens: inside one of its windows. */
+    const pickingOn = (p, r, date) => pickWindows(p, r).some(([a, b]) => date >= a && date <= b);
+    /** Is this a day the crop is picked? Any day of its harvest period. */
+    const pickedOn = (r, date) => date >= r.first && date <= r.last;
+    /** The harvest days a total is shared over: those there are, but for a crop cleared in one day before the frost cut its days short. */
+    const pickedDays = (r, pattern) => pattern === 'once' && r.frostCut && r.harvestDays > 0 ? r.frostCut.plannedDays : r.harvestDays;
+
+    // ── more than one thing sold from a crop ──
+    // A crop's own line (its unit, price, yields and picking) is the first thing it sells. Each other thing is a record of its
+    // own inside that line, with an id that never changes, and is one of three kinds (`from`):
+    //   place     a different thing from one growing place: every planting of the crop there is sold as this, and not as the first
+    //   bed       a part of each bed is grown for it (`share`, percent): its own yield and its own picking
+    //   harvest   a part of the first thing's harvest (`share`) is packed as it: so many of the crop's own unit to one of this
+    //             (`holds`), or what one of them weighs in this thing's unit (`weighs`), typed while the crop was sold by `of`
+    // A `place` or `bed` thing has a yield of its own, for a plant or a bed-foot as the crop is counted, in its own unit; where
+    // it is sold by weight and its yield is typed in something counted (`counted`), `weighs` turns the one into the other.
+    // Nothing else turns a unit into another. A thing counts for nothing until every figure it needs is there: until then the
+    // crop is worked out exactly as if the thing had never been added.
+    // A `place` or `bed` thing may be first picked `before` days ahead of the crop's own days to harvest (E2c part 2: baby carrots,
+    // pulled before the big ones are cleared). Its picking then starts that many days before the planting's first picking, and its
+    // own days count from there; it is never picked before the planting is in its bed, nor after the planting's last picking. No
+    // date of the planting moves: its bed, its first and last picking and its turnover stay as they are. Empty: picked with the crop.
+    const THING_KINDS = ['place', 'bed', 'harvest'], WEIGHED = ['lb', 'oz', 'kg', 'g'], COUNTED = ['each', 'head'];
+    const thingCache = new Map();
+    /**
+     * The other things a crop sells, in the order they were added. Each: its figures as typed (null where empty), `way`
+     * ('yield', 'holds' or 'weighs': how its amount is got), `waits` (the figures still missing, by key), `counts` (it is
+     * complete and in force) and `why` (what stops a complete thing from counting: its place is taken, or the shares pass 100).
+     */
+    function thingsOf(cropId) {
+      if (thingCache.has(cropId)) return thingCache.get(cropId);
+      const c = crop(cropId), line = S.assumptions && S.assumptions.sell && S.assumptions.sell[cropId], raw = line && line.things, out = [];
+      if (c && !c.micro && !isCoverCrop(c) && raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const own = unitOf(c, null), positive0 = x => { const n = amount0(x); return n != null && n > 0 ? n : null; };
+        for (const [id, x] of Object.entries(raw)) {
+          if (!x || typeof x !== 'object' || !THING_KINDS.includes(x.from)) continue;
+          const unit = word(x.unit) || own, share = amount0(x.share), from = x.from, counted = from !== 'harvest' && WEIGHED.includes(unit) && COUNTED.includes(x.counted) ? x.counted : null;
+          const t = { id, n: Number.isFinite(+x.n) ? +x.n : 0, name: word(x.name) || 'Something else', from, place: from === 'place' && ENVS.includes(x.place) ? x.place : null, unit, price: amount0(x.price),
+            pattern: PATTERNS.includes(x.pattern) ? x.pattern : 'spread', patternMine: PATTERNS.includes(x.pattern) ? x.pattern : null, days: wholeDays(x.days), share: share == null || share > 100 ? null : share,
+            yield: amount0(x.yield), counted, weighs: positive0(x.weighs), holds: positive0(x.holds), of: word(x.of), source: own, before: from !== 'harvest' ? wholeDays(x.before) : null, waits: [], counts: false, why: null };
+          t.way = from !== 'harvest' ? 'yield' : WEIGHED.includes(unit) && !WEIGHED.includes(own) ? 'weighs' : 'holds';
+          if (t.price == null) t.waits.push('price');
+          if (from !== 'place' && t.share == null) t.waits.push('share');
+          if (from !== 'harvest') { if (t.yield == null) t.waits.push('yield'); if (counted && t.weighs == null) t.waits.push('weighs'); }
+          else if (t[t.way] == null || t.of !== own) t.waits.push(t.way);
+          out.push(t);
+        }
+        out.sort((a, b) => a.n - b.n || String(a.id).localeCompare(String(b.id)));
+        // what cannot both hold: two things on one place, or shares of one kind that pass 100. The one added first stands.
+        const taken = new Set(), sum = { bed: 0, harvest: 0 };
+        for (const t of out) {
+          if (t.waits.length) continue;
+          if (t.from === 'place') { if (!t.place) t.why = 'place'; else if (taken.has(t.place)) t.why = 'taken'; else { taken.add(t.place); t.counts = true; } }
+          else if (sum[t.from] + t.share > 100 + 1e-9) t.why = 'over';
+          else { sum[t.from] += t.share; t.counts = true; }
+        }
+      }
+      thingCache.set(cropId, out);
+      return out;
+    }
+    /**
+     * What a planting is grown for (`gives`), read against the things its crop sells from the bed that are in force: 'first' (the
+     * crop's own line alone), a thing's id (that thing on the whole of it), or null (nothing said, or a word that names no thing in
+     * force, taken away or not counted yet: every one of them by the crop's shares). soldOf, standYear and the days-before guard all
+     * read it here, so that they cannot drift (#84).
+     */
+    function grownFor(p) {
+      const g = p && p.gives;
+      if (!g) return null;
+      if (g === 'first') return 'first';
+      return thingsOf(p.cropId).some(t => t.counts && t.from === 'bed' && t.id === g) ? g : null;
+    }
+    /**
+     * What one planting gives of each thing its crop sells: null where only the crop's own line applies (no thing counts, or the
+     * planting carries a yield of its own, is a live tray, or grows a variety sold by a unit of its own), and then yieldOf is
+     * the whole of it, as it always was. Else a list, one part for each thing the planting feeds. A part reads as yieldOf's
+     * result does (units, unit, price, pattern, keep, set) and says which thing it is (`thing`: null for the first, `name`) and,
+     * for a thing picked on days of its own, the first and last of them (`first`, `last`). A thing moves no date: it is first
+     * picked the day the planting is, and never after the planting's own last picking.
+     */
+    function soldOf(p, r, y) {
+      r = r || calc(p);
+      if (!r) return null;
+      const all = thingsOf(p.cropId);
+      if (!all.some(t => t.counts)) return null;
+      y = y || yieldOf(p, r);
+      if (!y || y.own || (r.rack && !!r.c.micro)) return null;
+      const saved = variety(p.varietyId), v = saved && saved.cropId === p.cropId ? saved : null;
+      if (v && sellVRule(v.id).unit) return null;
+      const env = envOf(r.b), list = all.filter(t => t.counts);
+      // a thing with a yield of its own, from `part` of what the planting is counted by; `ahead`: the days it is first picked before
+      // the planting's first picking (aheadOf), counted in its days; a young stand gives its share of it too
+      const own = (t, part) => {
+        const ahead = aheadOf(t, r), start = ahead ? addDays(r.first, -ahead) : r.first;
+        // a young stand gives its share of it by the year this part is first picked in (Codex on #83: a December picking is that year's)
+        const age = y.age ? standAge(p, r, start.getFullYear()) : null, young = age ? age.share / 100 : 1;
+        const there = pickedDays(r, t.pattern) + ahead, days = t.days ? Math.min(t.days, there) : there, nominal = t.days || Math.max(1, r.expectedHarvestDays + ahead), weekly = t.pattern === 'weekly';
+        const each = weekly ? t.yield * days / 7 : t.yield, cut = weekly ? 1 : clamp(days / Math.max(1, nominal), 0, 1), k = t.counted ? t.weighs : 1;
+        return { thing: t.id, name: t.name, from: t.from, basis: y.basis, count: y.count * part, per: each * k, mk: y.mk, part: cut, units: y.count * part * each * k * y.mk * cut * young, unit: t.unit, set: true, own: false,
+          price: t.price, pattern: t.pattern, perWeek: weekly ? t.yield * k : null, nominal, by: 'thing', keep: y.keep, first: start, last: addDays(start, Math.max(0, Math.min(days, r.harvestDays + ahead) - 1)), slice: part, ...(ahead ? { ahead } : {}), ...(t.before && r.harvestDays > 0 ? { asked: t.before } : {}), ...(age ? { age } : {}) };
+      };
+      const there = list.find(t => t.from === 'place' && t.place === env);
+      if (there) return [own(there, 1)];
+      // Where two things come out of one bed, a planting may say which of them it is grown for (`gives`): 'first', the crop's
+      // own line and none of the bed's other things; a thing's id, that thing on the whole of it; nothing, both by the crop's shares.
+      // A word that names no thing in force is read as nothing said (grownFor).
+      const shared = list.filter(t => t.from === 'bed'), g = grownFor(p), only = g && g !== 'first' ? shared.find(t => t.id === g) : null;
+      if (only) return [own(only, 1)];
+      const beds = g === 'first' ? [] : shared, packs = list.filter(t => t.from === 'harvest');
+      if (!beds.length && !packs.length) return null;
+      const bedLeft = 1 - beds.reduce((n, t) => n + t.share, 0) / 100, packLeft = 1 - packs.reduce((n, t) => n + t.share, 0) / 100, source = y.units * Math.max(0, bedLeft);
+      const parts = [{ ...y, units: source * Math.max(0, packLeft), thing: null, name: null, slice: Math.max(0, bedLeft) * Math.max(0, packLeft) }];
+      for (const t of beds) parts.push(own(t, t.share / 100));
+      // packed from the first thing's harvest: picked when it is, kept as it keeps
+      for (const t of packs) parts.push({ ...y, thing: t.id, name: t.name, from: t.from, units: source * t.share / 100 * (t.way === 'weighs' ? t.weighs : 1 / t.holds), unit: t.unit, price: t.price, by: 'thing', perWeek: null,
+        packed: { of: y.unit, share: t.share, way: t.way, n: t.way === 'weighs' ? t.weighs : t.holds, left: Math.max(0, bedLeft) } });   // `per` stays the crop's own yield, in the crop's own unit: this says how it becomes the thing
+      return parts;
+    }
+    /**
+     * What one planting gives, read as one figure: yieldOf's own result where the planting gives the crop's own line alone.
+     * Where it gives more than one thing, the things together: `units` the sum of what it gives of each, `unit` their units
+     * side by side ("bunch + lb"), `price` what a unit of that sum is worth, so that units × price is the planting's worth,
+     * and `parts` each thing by itself. For a reading that compares a planting with itself before and after a change.
+     */
+    function givenOf(p, r) {
+      r = r || calc(p);
+      const y = r ? yieldOf(p, r) : null, parts = y ? soldOf(p, r, y) : null;
+      if (!parts) return y;
+      const units = parts.reduce((n, x) => n + x.units, 0), worth = parts.reduce((n, x) => n + x.units * x.price, 0);
+      return { ...y, units, unit: [...new Set(parts.map(x => x.unit))].join(' + '), price: units > 0 ? worth / units : 0, parts };
+    }
+
+    const usedEnvs = new Set((S.beds || []).filter(b => b.active !== false).map(envOf).filter(Boolean));
+    /**
+     * One row of the list's second table: what a crop, or one of its varieties, is sold as, how it is picked and what it yields.
+     * Each figure says what is set (`mine`) and what is used when nothing is (`fallback`). A yield is in the crop's pattern:
+     * a total, or what is picked each week; `total` and `weekly` give both, over the crop's nominal harvest days.
+     */
+    function harvestFor(cropId, varietyId) {
+      const c = crop(cropId);
+      if (!c) return null;
+      const saved = varietyId ? variety(varietyId) : null, v = saved && saved.cropId === cropId ? saved : null, rule = sellRule(cropId), ruleV = sellVRule(v && v.id), micro = !!c.micro;
+      const season = c.harvestMode === 'season', nominal = rule.days || nominalDays(c), pattern = micro ? 'once' : rule.pattern || 'spread', weekly = pattern === 'weekly';
+      const has = c.yield != null && c.yield !== '' && Number.isFinite(+c.yield), total0 = micro ? 1 : has ? nonNegative(c.yield) : null, unit0 = micro ? 'tray' : recordUnit(c), price0 = nonNegative(c.price);
+      const cells = {};
+      for (const env of ENVS) {
+        const fromC = listedYield('crops', cropId, env), mine = micro ? null : v ? listedYield('varieties', v.id, env) : fromC;
+        const fallback = v && fromC != null ? fromC : total0 == null ? null : weekly ? total0 * 7 / nominal : total0, value = mine != null ? mine : fallback;
+        const held = !micro && env !== 'tower' && (v ? mine == null && fromC != null : mine != null) ? listedCell('crops', cropId, env) : null;
+        cells[env] = { used: usedEnvs.has(env), mine, fallback, value, by: mine != null ? 'mine' : v && fromC != null ? 'crop-mine' : 'default', rows: held && c.yBasis === 'ft' ? forRows(held.rows) : null, inRow: held && c.yBasis !== 'ft' ? forInRow(held.inRow) : null,
+          total: value == null ? null : weekly ? value * nominal / 7 : value, weekly: value == null ? null : weekly ? value : value * 7 / nominal };
+      }
+      const pick = (mine, fallback) => ({ mine, fallback, value: mine != null ? mine : fallback });
+      // what is kept for personal use: `sold` is the share in force; `part` says the crop is shown as partly kept (marked so, or under 100 today)
+      const share0 = micro ? 100 : rule.share != null ? rule.share : Math.round(clamp(finite(c.mk, 0.9), 0, 1) * 100), sold = micro || sellsAll ? 100 : share0;
+      return { micro, basis: micro ? 'tray' : c.yBasis === 'ft' ? 'ft' : 'plant', season, nominal, weekly, cells,
+        house: { farm: !sellsAll, marked: !micro && !!rule.house, sold, part: !micro && !sellsAll && (!!rule.house || share0 < 100) }, looked: rule.looked,
+        unit: pick(micro ? null : v ? ruleV.unit : rule.unit, v ? rule.unit || unit0 : unit0), price: pick(v ? ruleV.price : rule.price, v ? (rule.price != null ? rule.price : price0) : price0),
+        pattern: pick(micro ? null : rule.pattern, micro ? 'once' : 'spread'), days: pick(micro ? null : rule.days, micro || season ? null : Math.max(1, Math.round(nonNegative(c.hw)))),
+        share: pick(micro ? null : rule.share, micro ? 100 : Math.round(clamp(finite(c.mk, 0.9), 0, 1) * 100)), keep: pick(micro ? null : rule.keep, 0), turnover: pick(micro ? null : rule.turnover, micro ? 0 : turnoverDays()),
+        // the last picking set for each place, as a month and day (the line's `until`); a place not named keeps the season's end there
+        until: micro ? {} : { ...(rule.until || {}) },
+        // a perennial crop's shares for a young stand (E2c part 2): null for any other crop
+        young: youngFor(cropId),
+        // figures nobody has looked at: the new-crop starting values, or nothing at all
+        open: { yield: !micro && (total0 == null || (total0 === 1 && unit0 === 'each')), price: !(price0 > 0) } };
+    }
+
+    /**
+     * The bed a crop's box speaks of in a place (E2d): the commonest among the crop's plantings on soil beds there, by the bed's
+     * length and the rows the planting stands on, with the commonest spacing in the row; with nothing planted there, the commonest
+     * soil bed of the place, with the rows and the spacing the crop's record gives on it. null where the place has no soil bed.
+     * { ft, rows, inRow, n: the plantings counted (0 where it is read off the beds), mixed: the crop stands on more than one row count there,
+     *   spacings: how many spacings in the row it stands at there }
+     */
+    const statedCache = new Map();
+    function statedFor(cropId, env) {
+      const key = cropId + '|' + env;
+      if (statedCache.has(key)) return statedCache.get(key);
+      const c = crop(cropId), tally = () => new Map(), beds = tally(), spacings = tally(), rowsSeen = new Set(), bump = (m, k, v) => { const x = m.get(k) || { n: 0, v }; x.n++; m.set(k, x); };
+      const top = m => [...m.values()].sort((a, b) => b.n - a.n)[0];
+      let out = null, n = 0;
+      if (c && !c.micro && env !== 'tower') {
+        for (const p of S.plantings || []) {
+          if (p.cropId !== cropId) continue;
+          const r = calc(p);
+          if (!r || r.tw || r.ct || r.rack || envOf(r.b) !== env) continue;
+          n++; rowsSeen.add(r.totalRows); bump(beds, r.cap + '|' + r.totalRows, { ft: r.cap, rows: r.totalRows }); bump(spacings, String(r.inRow), r.inRow);
+        }
+        if (!n) for (const b of S.beds || []) {
+          if (b.active === false || !isSoilBed(b) || envOf(b) !== env || !(capOf(b) > 0)) continue;
+          const chosen = rowsPerBedValue(c.rowsPerBed), rows = Number.isFinite(chosen) ? chosen : Math.max(1, Math.floor(b.w * 12 / positive(c.rowSp, 12)));
+          bump(beds, capOf(b) + '|' + rows, { ft: capOf(b), rows });
+        }
+        const bed = top(beds);
+        if (bed) out = { ft: bed.v.ft, rows: bed.v.rows, inRow: n ? top(spacings).v : positive(c.inRow, 12), n, mixed: rowsSeen.size > 1, spacings: spacings.size };
+      }
+      statedCache.set(key, out);
+      return out;
+    }
+    /**
+     * What a yield is counted by, in the page's words (E2d: every screen says it from here). `rows`: the figure says its rows.
+     * `short`: where the words stand inside a longer phrase ("a bed-foot of its 30 %"), a figure with no rows is "a bed-foot".
+     */
+    const perSaid = (basis, rows, short) => basis === 'tray' ? 'a tray' : basis === 'container' ? 'a container' : basis === 'ft' ? (rows ? 'a row-foot' : short ? 'a bed-foot' : 'a bed-foot, rows not said') : 'a plant';
+
+    const benchList = () => benches().map(sp => ({ id: sp.id, name: sp.name || 'Bench', area: (((S.nursery || {}).benchAreas || []).find(a => a.id === (sp.benchLayout || {}).areaId) || {}).name || '', areaId: (sp.benchLayout || {}).areaId || '',
+      w: nonNegative(sp.w), l: nonNegative(sp.l), kind: benchKind(sp), heated: sp.kind !== 'outside', active: sp.active !== false, cap: benchCap(sp), holds: benchHolds(sp), estimate: benchEstimate(sp) }));
+
+    function nextPlanting(bedId, date) {
+      return plantingsIn(bedId).map(calc).filter(r => r && r.field > date).sort((a, b) => a.field - b.field)[0] || null;
+    }
+
+    return {
+      plan: S, settings, lib,
+      crops: () => cropList, crop, variety, cropColor, colorGroup, isCoverCrop, isPerennial,
+      varietiesOf: cropId => (S.varieties || []).filter(v => v.cropId === cropId && v.active !== false && !v.deleted).sort((a, b) => String(a.name).localeCompare(String(b.name))),
+      bedOf, gardenOf, isTower, isRack, isCt, isSoilBed, isPool, spaceKind, capOf, capUnit, ctOf, ctDims, sites,
+      heatedTraySpaces, benchRoom, coolRules, benchList, benchItems, benchDay, traysOn, liveSow, hardenDays: nsHarden, cratesOnBenches, carrierSize, potsPerCarrier, propOf, potUpDate, hardenStart, potUpPlanned, hardenPlanned, outPlanned: plannedOutDate,
+      yieldOf, statedFor, perSaid, unitOf, priceOf, pickedOn, sellRule, sellVRule, harvestFor, thingsOf, soldOf, grownFor, givenOf, WEIGHED, COUNTED, PATTERNS, nominalDays, fieldPlantingWindow, gWindow, fieldSeasonFor, isStandingCrop,
+      aheadOf, standAge, standYear, youngFor, pickedFrom, pickingOn, pickWindows,
+      sowingBatches, sowingOn, shareTrays, base: baseOf,
+      plantingsIn, planting: id => plantingById.get(id),
+      effective, ENVS, envOf, timingFor, pinned, startRule, startFixed, startHint, STARTS, START_LESS, calc, evaluate, warnings, cropsAt, bedStatus, nextPlanting, roomFor, overlap, fit,
+      footprint, overflow, unbounded, holders, conflicts,
+      occupancyFrom, occupancyThrough, standsThrough, shownThrough, failedOn, startedFrom, boughtInOf, turnoverFor, frostDates, firstFieldDate, fieldFrostOnly, lastFieldDate, standKey, seasonEndOf, openGround
+    };
+  }
+
+  return { create, s2d, d2s, addDays, dayDiff, validDate, monthDayDate, basisFromText, shade, hexToHsl, hslToHex, rowsPerBedValue, DONE_KINDS };
+});

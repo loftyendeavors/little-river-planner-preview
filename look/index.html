@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look preview · Little River Farm Planner</title>
+<meta name="robots" content="noindex">
+<script src="js/look-sandbox.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23e4521b'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#13241c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/look-preview.css">
+</head>
+<body data-view="map">
+
+<header class="top" data-hook="top-bar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">Little River</span>
+    <span class="brand-sub">Farm planner <b id="seasonYear"></b></span>
+    <button type="button" class="build-chip" id="buildChip" data-hook="build-chip" aria-haspopup="dialog" title="The build that is running. Press for what each build changed, with three things to try."></button>
+  </div>
+  <nav class="views" aria-label="Views" data-hook="views-nav">
+    <button type="button" data-view-btn="map" data-hook="view-tab" aria-pressed="true" title="The plan on the farm: where each crop goes">Map</button>
+    <button type="button" data-view-btn="timeline" data-hook="view-tab" aria-pressed="false" title="The plan through the season: when each crop goes in and comes out">Timeline</button>
+    <button type="button" data-view-btn="succession" data-hook="view-tab" aria-pressed="false" title="A crop planted again and again: whole beds a number of days apart, to an amount a week, or back to back">Successions</button>
+    <button type="button" data-view-btn="harvest" data-hook="view-tab" aria-pressed="false" title="What the plan gives and earns, week by week, and over the season">Forecast</button>
+    <i class="views-sep" aria-hidden="true"></i>
+    <button type="button" data-view-btn="sow" data-hook="view-tab" aria-pressed="false" title="The week’s work, nursery and field, ticked as it is done">Tasks</button>
+    <button type="button" data-view-btn="trays" data-hook="view-tab" aria-pressed="false" title="Bench room, live trays, supplies and the benches themselves">Nursery</button>
+    <button type="button" data-view-btn="water" data-hook="view-tab" aria-pressed="false" hidden title="Fertility and irrigation records by garden">Water</button>
+    <button type="button" data-view-btn="seeds" data-hook="view-tab" aria-pressed="false" title="Varieties, seed stock and orders">Seeds</button>
+    <i class="views-sep" aria-hidden="true"></i>
+    <button type="button" data-view-btn="assume" data-hook="view-tab" aria-pressed="false" title="The figures the plan rests on, crop by crop">Assumptions</button>
+  </nav>
+  <div class="top-actions">
+    <button type="button" class="icon-btn find-btn" id="findBtn" aria-label="Find" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K" title="Find  Ctrl K" data-hook="find-open"></button>
+    <button type="button" class="wait-badge" id="waitBadge" hidden></button>
+    <button type="button" class="settle-badge" id="settleBadge" hidden></button>
+    <button type="button" class="btn wk-full" id="wkFull" data-hook="full-planner" title="The whole planner. It is made for a computer screen: on a phone the map and the tables do not fit.">Full planner</button>
+    <button type="button" class="icon-btn" id="undoBtn" data-hook="undo-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
+    <button type="button" class="icon-btn" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>↷</button>
+    <div class="menu save-menu">
+      <button type="button" class="save-state" id="saveState" data-hook="save-state" data-state="loading">Opening plan…</button><button type="button" class="save-open" id="dataBtn" data-hook="save-open" aria-haspopup="true" aria-expanded="false" aria-label="Saving and backup">▾</button>
+      <div class="menu-pop" id="dataMenu" hidden>
+        <div class="save-said" id="saveSaid" data-hook="save-said"></div>
+        <button type="button" id="saveNowBtn"><b>Save now</b><small id="saveNowNote">Downloads a backup file</small></button>
+        <div id="folderMenu"></div>
+        <button type="button" id="syncBtn"><b>Cloud sync…</b><small id="syncNote">Keep a copy off this computer, for a second computer or a phone</small></button>
+        <button type="button" id="snapBtn"><b>Snapshots…</b><small>Go back to the plan as it was</small></button>
+        <button type="button" id="exportBtn"><b>Download a backup</b><small>The plan as one file, to keep somewhere safe or load again</small></button>
+        <button type="button" id="importBtn"><b>Load a backup…</b><small>Replace this plan with a .zip or .json backup</small></button>
+        <input type="file" id="importFile" accept=".zip,.json,application/zip,application/json" hidden>
+        <button type="button" id="photosBtn"><b>Add photos…</b><small>The farm photo or variety photos for this plan. The plan is not replaced.</small></button>
+        <input type="file" id="photosFile" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.json,.zip,application/json,application/zip" multiple hidden>
+        <button type="button" id="changesMenuBtn" data-hook="changes-open"><b>What changed…</b><small>Every build, latest first, and what is new</small></button>
+        <p id="buildNote"></p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="first-run" id="firstRun" aria-label="No plan in this browser" hidden>
+  <p id="firstNone"><b>No plan of yours is in this browser.</b> What you see is a sample. A plan stays in the browser it was made in: it does not follow you to another browser or another computer. If you made one somewhere else, it is still there. Bring it here from the cloud, from a backup file or from the folder it is kept in. New here? Start a plan for your farm.</p>
+  <p id="firstBad" hidden><b>The plan stored in this browser could not be opened.</b> It is kept exactly as it is, and nothing you do here is saved over it. What you see is <span id="firstBadWhat">a sample</span>. Bring your plan back from the folder it is kept in or from a backup file. <span id="firstBadWhy"></span></p>
+  <div class="first-run-actions">
+    <button type="button" class="btn primary" id="firstLoad">Load a backup…</button>
+    <button type="button" class="btn" id="firstFolder" title="Choose the folder your plan is kept in. The plan and its photos are opened from it, and saving carries on there.">Open my plan folder…</button>
+    <button type="button" class="btn" id="firstCloud" title="If your plan is kept in the cloud: type the address of your sync service and the passphrase, and it is opened here." hidden>Get it from the cloud…</button>
+    <button type="button" class="btn" id="firstStart" title="An empty plan for your farm: its name, its year and its frost dates. The sample goes.">Start a new plan…</button>
+    <button type="button" class="btn" id="firstStored" title="A file of what is stored here, exactly as it is, so it can be looked at or repaired" hidden>Download what is stored</button>
+    <button type="button" class="btn" id="firstUse" title="Give up on the stored plan and save the one shown in its place. Asked first." hidden>Carry on from the plan shown…</button>
+  </div>
+</section>
+<section class="first-run sync-strip" id="syncStrip" aria-label="Cloud sync" hidden></section>
+<section class="first-run window-strip" id="windowStrip" aria-label="The planner is open in another window" hidden></section>
+
+<main class="work">
+  <aside class="library" aria-label="Crop library">
+    <header>
+      <div class="lib-head"><h2>Crop library</h2><button type="button" class="lib-shut" id="libShut" data-hook="lib-shut" title="Hide the crop library, for more room on the map" aria-label="Hide the crop library" aria-controls="libList" aria-expanded="true">‹</button></div>
+      <input type="search" id="libSearch" placeholder="Search crops and varieties" aria-label="Search crops and varieties" autocomplete="off">
+      <div class="seg" role="group" aria-label="Which crops to list">
+        <button type="button" data-lib-scope="mine" aria-pressed="true" title="Crops you have planted this season, or keep varieties of">My crops</button>
+        <button type="button" data-lib-scope="all" aria-pressed="false" title="Every crop the planner knows, including ones you have never grown">All crops</button>
+        <button type="button" data-lib-scope="wait" aria-pressed="false" data-hook="lib-to-place" title="Plantings of a succession that have no bed yet">To place<small class="lib-wait-n" data-hook="lib-to-place-count" hidden></small></button>
+      </div>
+    </header>
+    <div class="lib-list" id="libList"></div>
+    <div class="lib-foot">
+      <p class="lib-hint" id="libHint" data-hook="lib-hint">Drag a crop onto a bed. Or click it, then click beds.</p>
+      <button type="button" class="btn small" id="libDone" data-hook="lib-done" title="Put the crop down (Esc)" hidden>Done</button>
+    </div>
+    <button type="button" class="lib-open" id="libOpen" data-hook="lib-open" title="Show the crop library" aria-label="Show the crop library" aria-controls="libList" aria-expanded="false"><span aria-hidden="true">›</span><span class="lib-open-word">Crop library</span></button>
+  </aside>
+
+  <section class="stage">
+    <div class="view view-map" id="mapView">
+      <div class="map-sheet" id="mapSheet" aria-hidden="true"></div>
+      <svg id="map" role="application" aria-label="Farm map">
+        <defs>
+          <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" class="hatch-bg"/><line x1="0" y1="0" x2="0" y2="6" class="hatch-line"/></pattern>
+        </defs>
+        <g id="mapWorld">
+          <image id="mapPhoto" x="0" y="0" preserveAspectRatio="none"/>
+          <g id="mapPlates"></g>
+          <g id="mapBeds"></g>
+          <g id="mapOver"></g>
+          <g id="mapGardens"></g>
+        </g>
+      </svg>
+      <div class="map-tools" role="group" aria-label="Map tools">
+        <button type="button" class="icon-btn" id="mapZoomIn" aria-label="Zoom in">+</button>
+        <button type="button" class="icon-btn" id="mapZoomOut" aria-label="Zoom out">−</button>
+        <button type="button" class="tool-btn" id="mapFit">Fit farm</button>
+        <button type="button" class="tool-btn" id="mapPhotoToggle" aria-pressed="true">Photo</button>
+        <button type="button" class="tool-btn lens-btn" id="mapLabelToggle" data-hook="labels-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="mapLabelsMenu" title="Names on the map: Off, Names, or Names and call-outs">Labels</button>
+      </div>
+      <p class="map-sample" id="mapSample" hidden>Sample layout</p>
+      <div class="map-scale" id="mapScale" aria-hidden="true"></div>
+      <div class="map-foot">
+        <div class="map-bar" id="mapBar">
+          <span class="bar-title" data-hook="lens-heading">In the ground</span>
+          <div class="map-legend" id="mapLegend" aria-label="The colours of the map: the groups of crops in the ground. Click a group to show only that group."></div>
+          <button type="button" class="legend-more" id="legendMore" data-hook="legend-more" aria-expanded="false" hidden></button>
+          <p class="map-key" aria-label="How beds are drawn"><i class="k-grow"></i>growing <i class="k-pick"></i>harvest <i class="k-turn"></i>turning over <label class="k-dim" title="Grey and darken the farm photo a little behind the beds. Kept on this computer."><input type="checkbox" id="mapDimToggle">Dim photo</label></p>
+        </div>
+      </div>
+      <div class="tip" id="tip" data-hook="map-tip" hidden></div>
+    </div>
+
+    <div class="view view-timeline" id="timelineView">
+      <div class="tl-tools">
+        <div class="sd-filters tl-filters" id="tlFilters" role="group" aria-label="Which growing spaces to show"></div>
+        <button type="button" id="tlOpenToggle" aria-pressed="true" title="Show where whole beds stand open before, after or between crops">Openings</button>
+        <div class="tl-zoom" role="group" aria-label="Timeline zoom" title="Days, Weeks, Months set the scale; − and + step it. Ctrl and the wheel zoom at the pointer; drag empty chart to move it.">
+          <div class="seg tl-by" role="group" aria-label="Show by" data-hook="tl-by">
+            <button type="button" data-tl-zoom="days" data-hook="tl-by-choice" aria-pressed="false">Days</button>
+            <button type="button" data-tl-zoom="weeks" data-hook="tl-by-choice" aria-pressed="false">Weeks</button>
+            <button type="button" data-tl-zoom="months" data-hook="tl-by-choice" aria-pressed="true" title="The whole year">Months</button>
+          </div>
+          <button type="button" class="tl-step" id="tlZoomOut" data-hook="tl-zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" class="tl-step" id="tlZoomIn" data-hook="tl-zoom-in" aria-label="Zoom in">+</button>
+        </div>
+        <span class="tl-end"><span class="tl-room-line" id="tlRoomLine" data-hook="room-line" hidden></span><span class="tl-key"><i class="k-nursery"></i>nursery <i class="k-grow"></i>growing <i class="k-pick"></i>harvest <i class="k-turn"></i>turnover <i class="k-open"></i>open</span></span>
+      </div>
+      <div class="tl-scroll" id="tlScroll">
+        <div class="tl-inner" id="tlInner">
+          <div class="tl-head"><div class="tl-corner"><button type="button" class="btn small tl-open-list" id="tlOpenList" data-hook="openings-open" aria-haspopup="dialog" title="Every opening on the farm in one list: where there is room, when, and what fits there">Openings list…</button></div><div class="tl-scale" id="tlScale"><div class="tl-months" id="tlMonths"></div><div class="tl-ticks" id="tlTicks"></div></div></div>
+          <div class="tl-grid" id="tlGrid" aria-hidden="true"></div>
+          <div class="tl-body" id="tlBody"></div>
+          <div class="tl-cursor" id="tlCursor"></div>
+          <div class="tl-ghost" id="tlGhost" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view view-succession" id="successionView"><div class="as-wrap su-wrap" id="suWrap"></div></div>
+    <div class="view view-harvest" id="harvestView"><div class="as-wrap tr-wrap hv-wrap" id="hvWrap"></div></div>
+    <div class="view view-sow" id="sowView"><div class="as-wrap tr-wrap sw-wrap" id="swWrap"></div></div>
+    <div class="view view-trays" id="traysView"><div class="as-wrap tr-wrap" id="trWrap"></div></div>
+
+    <div class="view view-water" id="waterView"><div class="as-wrap" id="wfWrap"></div></div>
+    <div class="view view-assume" id="assumeView">
+      <div class="as-wrap">
+        <header class="as-head">
+          <p class="eyebrow">One list the whole plan rests on</p>
+          <h2 id="asTitle">Days to first harvest</h2>
+          <p id="asLead">Days to harvest for each crop in each place it grows. Each row says what its days are counted from. Each number is used as it stands, whatever the month or the house. Grey is the default: type over it to make it yours. A variety with its own figure keeps it; a planting with no variety uses the crop’s row.</p>
+          <button type="button" class="link as-loose" id="asLoose" data-hook="loose-link" aria-haspopup="true" aria-expanded="false" title="What can wait, when you have a minute. Loose ends is in the header only while something needs you." hidden></button>
+          <p class="frame-figs" id="asCount"></p>
+        </header>
+        <div class="seg as-mode" role="group" aria-label="Which half of the list">
+          <button type="button" data-as-mode="start" aria-pressed="false">Starting and nursery</button>
+          <button type="button" data-as-mode="days" aria-pressed="true">Days to harvest</button>
+          <button type="button" id="wfAssumptions" data-hook="wf-assumptions" hidden>Products and recipes</button>
+          <button type="button" data-as-mode="harvest" aria-pressed="false">Yield and price</button>
+        </div>
+        <p class="frame-figs sn-figs" id="snFigs" data-hook="start-figs" hidden></p>
+        <details class="as-places" id="asPlaces"><summary id="asPlacesSum">Where things grow</summary><div class="as-places-body" id="asPlacesBody"></div></details>
+        <div class="as-tools">
+          <div class="seg as-way" id="ahWay" role="group" aria-label="How yield and price are shown" hidden>
+            <button type="button" data-ah-way="card" aria-pressed="true" title="One crop at a time, with a box for each figure and what the box means written beside it">One crop at a time</button>
+            <button type="button" data-ah-way="list" aria-pressed="false" title="Every crop on one page: the same figures, as a list">All on one page</button>
+          </div>
+          <div class="seg" role="group" aria-label="Which crops to list">
+            <button type="button" data-as-scope="mine" aria-pressed="true">My crops <small></small></button>
+            <button type="button" data-as-scope="all" aria-pressed="false">All crops <small></small></button>
+          </div>
+          <input type="search" id="asSearch" placeholder="Search crops and varieties" aria-label="Search crops and varieties" autocomplete="off">
+          <label class="ah-check as-house" id="ahHouseFarm" title="On: part of a crop can be kept for personal use, not counted as sold. Off: everything packed is sold. What either does is shown first." hidden><input type="checkbox" id="ahHouseOn"><span>Part of some crops is for personal use</span></label>
+          <label class="fld as-overplant" id="ahWeeklyOverplanting" hidden>
+            <span>Weekly overplanting (%)</span>
+            <input type="number" id="ahWeeklyOverplantingPct" min="0" max="1000" step="any" placeholder="0" data-hook="weekly-overplanting">
+          </label>
+          <p class="as-key" id="asKey"><i class="k-default"></i>unchecked default <i class="k-guide"></i>checked against a guide <i class="k-own"></i>variety’s own <i class="k-mine"></i>yours</p>
+        </div>
+        <div class="yc" id="ycHost" hidden></div>
+        <div class="yc sn" id="snHost" hidden></div>
+        <table class="as ah" id="ahTable" hidden><thead id="ahHead"></thead><tbody id="ahBody"></tbody></table>
+        <table class="as" id="asTable">
+          <thead><tr><th>Crop</th><th class="as-th-start" title="What the row’s days count from: Transplanting, Seeding in trays or Direct Seeding. “?” says what each means.">Days counted from</th><th>Field</th><th>Unheated tunnel</th><th>Heated greenhouse</th><th>Towers</th><th title="Days in the nursery plus days in the bed: seed to first harvest, where the crop mostly grows.">From seed</th><th>Plantings</th></tr></thead>
+          <tbody id="asBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="view view-seeds" id="seedsView">
+      <div class="sd-shell">
+        <section class="sd-main" aria-label="Seed library">
+          <header class="sd-bar">
+            <div class="sd-title"><p class="eyebrow">Seed library</p><h2 id="sdTitle">Varieties</h2></div>
+            <input type="search" id="sdSearch" placeholder="Search  ( / )" aria-label="Search varieties, crops, suppliers and product codes" title="Search varieties, crops, suppliers and product codes" autocomplete="off">
+            <div class="sd-actions">
+              <button type="button" class="btn primary" id="sdAddLink" title="Paste the address of a supplier’s product page: the variety, its days, sizes and prices are read from it">Add from a link</button>
+              <button type="button" class="btn" id="sdAddHand" title="Add a variety that has no supplier page">+ By hand</button>
+              <button type="button" class="btn" id="sdAddCrop" title="Add a crop">+ Crop</button>
+            </div>
+          </header>
+          <div class="sd-quick" id="sdQuick"></div>
+          <div class="sd-row2">
+            <div class="seg" role="group" aria-label="What to show">
+              <button type="button" data-sd-tab="list" aria-pressed="true">List</button>
+              <button type="button" data-sd-tab="gallery" aria-pressed="false">Gallery</button>
+              <button type="button" data-sd-tab="crops" aria-pressed="false">Crops</button>
+            </div>
+            <div class="sd-filters" id="sdFilters" role="group" aria-label="Which varieties to list"></div>
+            <button type="button" class="btn" id="sdOrder" title="What is short today, by supplier, in each supplier’s own sizes">Order sheet…</button>
+          </div>
+          <div class="sd-scroll" id="sdScroll" data-hook="seeds-scroll">
+            <table class="as sd" id="sdTable" data-hook="seeds-table">
+              <thead id="sdHead"></thead>
+              <tbody id="sdBody"></tbody>
+            </table>
+            <div class="sd-gallery" id="sdGallery" hidden></div>
+            <div class="sd-foot" id="sdFoot"></div>
+          </div>
+        </section>
+        <aside class="sd-panel" id="sdPanel" aria-label="Variety details"></aside>
+      </div>
+    </div>
+
+    <footer class="season" aria-label="Planning date">
+      <div class="season-date">
+        <button type="button" class="icon-btn" id="datePrev" aria-label="Back one week">‹</button>
+        <button type="button" class="date-read" id="dateOpen" aria-haspopup="dialog" data-hook="map-date" title="Pick the planning date from the calendar">
+          <span class="date-big" id="dateBig">—</span>
+          <span class="date-sub" id="dateSub"></span>
+        </button>
+        <button type="button" class="icon-btn" id="dateNext" aria-label="Forward one week">›</button>
+        <button type="button" class="tool-btn" id="datePlay" aria-pressed="false">Play season</button>
+        <button type="button" class="tool-btn" id="seasonEdit" title="The frost dates, and the days field planting starts and ends: see what a change would do, then set them">Season…</button>
+      </div>
+      <div class="season-track">
+        <svg id="seasonChart" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="season-marks" id="seasonMarks" aria-hidden="true"></div>
+        <div class="season-cursor" id="seasonCursor" aria-hidden="true"></div>
+        <input type="range" id="dateRange" min="0" max="364" step="1" value="0" aria-label="Planning date">
+      </div>
+      <p class="season-peak" id="seasonPeak"></p>
+    </footer>
+  </section>
+
+  <aside class="inspector" aria-label="Selection details">
+    <div class="inspector-body" id="inspectorBody"><p class="note">Opening your plan…</p></div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" data-hook="toast"></div>
+<div class="file-drop" aria-hidden="true"><p>Drop the backup to load it</p></div>
+
+<script src="js/library.js"></script>
+<script src="js/guide.js"></script>
+<script src="js/sowing.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/planio.js"></script>
+<script src="js/zip.js"></script>
+<script src="js/reader.js"></script>
+<script src="js/seedlib.js"></script>
+<script src="js/week.js"></script>
+<script src="js/nursery.js"></script>
+<script src="js/trays.js"></script>
+<script src="js/rails.js"></script>
+<script src="js/forecast.js"></script>
+<script src="js/succession.js"></script>
+<script src="js/audit.js"></script>
+<script src="js/farmdates.js"></script>
+<script src="js/store.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/thumbs.js"></script>
+<script src="js/folder.js"></script>
+<script src="js/snapshots.js"></script>
+<script src="js/planshape.js"></script>
+<script src="js/merge.js"></script>
+<script src="js/kept.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/app.js"></script>
+<script src="js/drag.js"></script>
+<script src="js/mapgeo.js"></script>
+<script src="js/map.js"></script>
+<script src="js/maplens.js"></script>
+<script src="js/season.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/panels.js"></script>
+<script src="js/mapedit.js"></script>
+<script src="js/assume.js"></script>
+<script src="js/yieldcard.js"></script>
+<script src="js/startcard.js"></script>
+<script src="js/things.js"></script>
+<script src="js/seeds.js"></script>
+<script src="js/seedcard.js"></script>
+<script src="js/swap.js"></script>
+<script src="js/bench.js"></script>
+<script src="js/traysview.js"></script>
+<script src="js/sowview.js"></script>
+<script src="js/harvestview.js"></script>
+<script src="js/ahead.js"></script>
+<script src="js/openings.js"></script>
+<script src="js/series.js"></script>
+<script src="js/successions.js"></script>
+<script src="js/card.js"></script>
+<script src="js/backupui.js"></script>
+<script src="js/built.js"></script>
+<script src="js/changes.js"></script>
+<script src="js/waterfeed.js"></script>
+<script src="js/equipment.js"></script>
+<script src="js/hydrawise.js"></script>
+<script src="js/climate.js"></script>
+<script src="js/waterview.js"></script>
+<script src="js/find.js"></script>
+<script src="js/crewsheet.js"></script>
+<script src="js/invite.js"></script>
+<script src="js/main.js"></script>
+<script src="js/look.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+/* The look preview only: where saving is said, it says that nothing is kept. Not part of the look. */
+.save-menu .save-state { font-size: 0 !important; }
+.save-menu .save-state::before { background: #e4521b !important; }
+.save-menu .save-state::after { content: "Preview: not saved"; font: 600 13px "Instrument Sans", system-ui, sans-serif; color: #b83a0b; }
+#saveSaid::before { content: "This is the look preview. It opened a copy of your plan as it stood when this page was loaded. Nothing you change here is kept, and your plan is not touched."; display: block; font: 600 13px/1.35 "Instrument Sans", system-ui, sans-serif; color: #13241c; padding-bottom: 6px; }
+#syncBtn, #firstCloud, #firstFolder, #folderMenu { display: none !important; }

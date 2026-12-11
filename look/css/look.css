@@ -1,0 +1,523 @@
+/* The look, proposed (Dec 11, 2026): one layer over css/app.css, for a preview. Nothing here changes what the planner does.
+   Idea: the farm is the page. Everything the planner draws round it is a white plate resting on the same ground, in one
+   voice (one typeface, sentence case), with one way to say "chosen" (the raised white side) and one dark button a screen. */
+
+/* ── 1. the tokens: three things to turn (ground, ink, flag), the rest follows ── */
+:root {
+  --look-ground: oklch(0.955 0.004 135);        /* the page: daylight grey, a breath of green, never cream */
+  --look-ground-deep: oklch(0.915 0.008 140);   /* the tray under the map's sheet */
+  --look-ink: #13241c;                          /* pine black: kept */
+  --ink-a: 19 36 28;                            /* the ink, for alphas */
+
+  --paper: var(--look-ground);
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --ink: var(--look-ink);
+  --ink-2: #36453d;
+  --muted: #647069;
+  --line: rgb(var(--ink-a) / 0.13);
+  --line-soft: rgb(var(--ink-a) / 0.07);
+  --track: rgb(var(--ink-a) / 0.065);            /* what a switch's sides lie in */
+  --tint: rgb(var(--ink-a) / 0.05);              /* a row under the pointer */
+  --tint-2: rgb(var(--ink-a) / 0.09);
+
+  /* one voice */
+  --display: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --body: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  /* two dials the look lab turns: how round, how deep */
+  --round: 1; --depth: 1;
+  /* softer corners on the same four steps */
+  --corner-4: calc(5px * var(--round)); --corner-8: calc(10px * var(--round)); --corner-12: calc(14px * var(--round)); --corner-20: calc(22px * var(--round));
+  --corner-plate: calc(18px * var(--round));
+
+  /* depth: three heights, each a hairline ring and layered falls */
+  --shadow-rest: 0 0 0 1px rgb(var(--ink-a) / calc(0.06 * var(--depth))), 0 1px 1px rgb(var(--ink-a) / calc(0.04 * var(--depth))), 0 2px 5px -1px rgb(var(--ink-a) / calc(0.06 * var(--depth)));
+  --shadow-card: 0 0 0 1px rgb(var(--ink-a) / calc(0.05 * var(--depth))), 0 1px 1px rgb(var(--ink-a) / calc(0.03 * var(--depth))), 0 4px 8px -2px rgb(var(--ink-a) / calc(0.05 * var(--depth))), 0 14px 32px -10px rgb(var(--ink-a) / calc(0.12 * var(--depth)));
+  --shadow-float: 0 0 0 1px rgb(var(--ink-a) / calc(0.07 * var(--depth))), 0 2px 4px rgb(var(--ink-a) / calc(0.06 * var(--depth))), 0 12px 24px -6px rgb(var(--ink-a) / calc(0.16 * var(--depth))), 0 36px 72px -18px rgb(var(--ink-a) / calc(0.34 * var(--depth)));
+  --shadow-plate: 0 0 0 1px rgb(var(--ink-a) / calc(0.09 * var(--depth))), 0 1px 2px rgb(var(--ink-a) / calc(0.1 * var(--depth))), 0 8px 18px -4px rgb(var(--ink-a) / calc(0.16 * var(--depth))), 0 22px 48px -14px rgb(var(--ink-a) / calc(0.34 * var(--depth)));
+  --shadow: var(--shadow-float);
+
+  /* amounts and kinds in the planner's own greens and earths, not a chart library's blue */
+  --hv-seq: #2f7d4f;
+  --tr-live: #2f7d4f; --tr-tray: #8fb86a; --tr-rockwool: #d9a441; --tr-pot: #c7765a;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --gap-plate: 12px;                             /* between plates, and from the window's edge */
+}
+
+/* generated from app.css: one voice. Labels in sentence case, titles at their own width, figures aligned. */
+:is(.ah-strip-row > span,
+.as th,
+.as-places summary,
+.au th,
+.au-figs i,
+.bar-title,
+.bk-label,
+.bn-facts dt,
+.brand-sub,
+.btn.quiet.sow-own,
+.date-sub,
+.eyebrow,
+.fd-group h3,
+.find-group-name,
+.garden-label,
+.hv thead .hv-name, .hv thead .hv-total,
+.hv thead th b,
+.insp-section h3,
+.le-pill b,
+.lib-meta,
+.loose-kind,
+.map-sample,
+.op-cols,
+.ql-label,
+.ql-tag,
+.sd-card-crop,
+.sd-foot-list b,
+.sd-h,
+.sd-house h3,
+.sd-review h3,
+.sd-sizerow.head,
+.season-month,
+.sow-row label span,
+.sow-tag,
+.su-row-head,
+.su-run .row-word,
+.su-weeks-head h4,
+.sw-h,
+.tl-corner,
+.tl-group-name,
+.tl-month,
+.tl-section span,
+.tr-field span,
+.tr-nowtag,
+.tr-stat span,
+.wc-new,
+.wkp thead th,
+.wkp tr.wkp-half th,
+.yc-facts h4,
+.yc-grid thead th,
+.yc-sec) { text-transform: none; letter-spacing: 0; }
+:is(.as-head h2,
+.bn h3,
+.bn-edit-head h3,
+.bn-edit-head h4,
+.bn-sup h3,
+.brand-name,
+.card-title h2,
+.date-big,
+.dialog h2,
+.dialog.op-sheet .op-head h2,
+.fc-fig.lead b,
+.file-drop p,
+.fix-title,
+.garden-label,
+.hv tr.hv-group th,
+.le-pill b,
+.library h2, .insp-head h2,
+.nu-stats .tr-stat strong,
+.sd-ph h2,
+.sd-title h2,
+.su-head h2,
+.tk-list h3,
+.tl-group-name,
+.tl-section span,
+.tr-name,
+.tr-stat strong,
+.tr-wrap h3,
+.welcome h2,
+.wf-title h2,
+.yc-head h3,
+.year-head h2,
+.year-name) { font-stretch: 100%; }
+:is(#mapLegend .lens-scale small,
+.ah-around b,
+.ah-fit small,
+.ah-gardens label small,
+.ah-strip-row > span,
+.au td.au-n,
+.au th,
+.au-effect,
+.au-figs b,
+.au-figs i,
+.bar-title,
+.bk-facts,
+.bk-label,
+.bk-mono,
+.bn-cap-label,
+.bn-count,
+.bn-facts dt,
+.bn-holds small,
+.bn-pockets,
+.bn-pool-room,
+.bn-tick,
+.bn-tip small,
+.bn-tip-row strong,
+.brand-sub,
+.btn.quiet.sow-own,
+.build-chip,
+.card-hint-foot,
+.card-menu-item kbd,
+.chip small,
+.date-sub,
+.dialog .hv-sheet,
+.dialog ul.hv-from li span,
+.eyebrow,
+.fd-group h3,
+.fd-was,
+.find .find-tile.find-bed span,
+.find kbd, .find .find-key,
+.insp-section h3,
+.le-garden small,
+.le-keys dt,
+.le-made,
+.le-word,
+.legend-chip b,
+.legend-more,
+.lens-fig,
+.lib-count,
+.lib-meta,
+.lib-series,
+.loose-kind,
+.loose-row .row-word,
+.map-key,
+.map-sample,
+.map-scale,
+.menu-pop p,
+.mix-mates li span,
+.od .od-n,
+.od-add input,
+.od-amt input,
+.od-amt small,
+.od-head .od-cost,
+.od-size,
+.od-sku,
+.op-cols,
+.p-open b,
+.ql-label,
+.ql-list li small,
+.ql-tag,
+.ql-unit,
+.rows button,
+.save-state,
+.sc-tag,
+.schedule .job-late,
+.schedule b,
+.sd-badge,
+.sd-card-crop,
+.sd-foot-list b,
+.sd-h,
+.sd-house h3,
+.sd-lot .sd-unit,
+.sd-num small, .sd-sup small,
+.sd-recv, .sd-oddlot,
+.sd-review h3,
+.sd-sizerow.head,
+.sd-source,
+.sd-steps kbd,
+.sd-strayrow small,
+.season-frost,
+.season-month,
+.season-peak,
+.seg button .lib-wait-n,
+.seg button small,
+.settle-badge b,
+.share-n input,
+.sn-d,
+.sow-fig b,
+.sow-foot,
+.sow-row label span,
+.sow-share b,
+.sow-tag,
+.spec,
+.sr-waves li .sr-when,
+.sr-waves li > b,
+.stat b,
+.stats.dims .stat b,
+.su-bar b,
+.su-bed small,
+.su-bed-sq,
+.su-card input[type="number"],
+.su-col,
+.su-num,
+.su-row-head,
+.su-row-head .su-col,
+.su-run .row-word,
+.su-then .chip small,
+.su-ticks,
+.su-weeks-head h4,
+.sw-h,
+.tip-hint,
+.tl-room-hint .tl-rh-foot,
+.tl-zoom .tl-step,
+.tr-chip small,
+.tr-demand th small,
+.tr-field span,
+.tr-fig,
+.tr-n,
+.tr-nowtag,
+.tr-sown-n i,
+.tr-stat span,
+.wait-badge b,
+.wc-build h3 small,
+.wc-new,
+.wf-bars b,
+.wf-nitrogen strong, .wf-stats strong,
+.yc-box input,
+.yc-box.yc-date input,
+.yc-facts .yc-split,
+.yc-facts h4,
+.yc-fixed,
+.yc-grid thead th,
+.yc-item small,
+.yc-key,
+.yc-sec,
+.yc-tstate,
+.yc-where,
+.year-key .lens-scale small) { font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+
+/* ── 2. the page and its type ── */
+body { background: var(--look-ground); letter-spacing: -0.003em; text-rendering: optimizeLegibility; }
+h2, h3, .date-big, .brand-name { letter-spacing: -0.022em; }
+::selection { background: rgb(228 82 27 / 0.22); }
+:focus-visible { outline: 2px solid var(--flag); outline-offset: 2px; }
+
+/* ── 3. controls: one family ── */
+/* a button: white, a ring where a border was, and it answers a press */
+.btn, .tool-btn, .icon-btn, .tl-step, #tlOpenToggle {
+  border: 0; background: var(--raised); box-shadow: var(--shadow-rest); border-radius: var(--corner-8); color: var(--ink);
+  transition: background-color var(--speed-press) var(--ease), box-shadow var(--speed-press) var(--ease), scale var(--speed-press) var(--ease);
+}
+.btn:hover, .tool-btn:hover, .icon-btn:not(:disabled):hover, .tl-step:hover { background: color-mix(in oklab, var(--raised) 94%, var(--ink)); }
+.btn:active, .tool-btn:active, .icon-btn:not(:disabled):active, .chip:active, .views button:active, .seg button:active { scale: 0.975; }
+.btn.primary, .btn.main { background: var(--ink); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(var(--ink-a) / 0.35), 0 4px 10px -3px rgb(var(--ink-a) / 0.35); }
+.btn.primary:hover, .btn.main:hover { background: color-mix(in oklab, var(--ink) 88%, #fff); }
+.btn.quiet { background: none; box-shadow: none; }
+.btn.quiet:hover { background: var(--tint); }
+.btn.danger { box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent), 0 1px 1px rgb(var(--ink-a) / 0.04); }
+
+/* a switch: its sides lie in a track, the chosen one raised in white (the owner's, Nov 30) */
+.seg, .views { border: 0; background: var(--track); padding: 3px; gap: 2px; border-radius: var(--corner-8); overflow: visible; }
+.views { border-radius: var(--corner-pill); }
+.seg button, .views button { background: none; border: 0; border-radius: calc(var(--corner-8) - 3px); color: var(--ink-2); font-weight: 600; transition: background-color var(--speed-press) var(--ease), color var(--speed-press) var(--ease), box-shadow var(--speed-press) var(--ease); }
+.views button { border-radius: var(--corner-pill); }
+.seg button + button { border-left: 0; }
+.seg button:hover, .views button:hover { color: var(--ink); background: rgb(var(--ink-a) / 0.045); }
+.seg button[aria-pressed="true"], .views button[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px rgb(var(--ink-a) / 0.05), 0 1px 2px rgb(var(--ink-a) / 0.14), 0 3px 6px -2px rgb(var(--ink-a) / 0.12); }
+.views-sep { background: rgb(var(--ink-a) / 0.14); }
+
+/* a filter pill: chosen is a tint, not a block of ink */
+.chip { border: 0; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); transition: background-color var(--speed-press) var(--ease), box-shadow var(--speed-press) var(--ease); }
+.chip:hover { background: var(--tint); }
+.chip[aria-pressed="true"] { background: var(--tint-2); color: var(--ink); box-shadow: inset 0 0 0 1.5px rgb(var(--ink-a) / 0.55); border-color: transparent; }
+.chip small, .seg button small { font-family: var(--body); font-variant-numeric: tabular-nums; opacity: 0.7; }
+
+/* a tool that is on says so with a dot, not with ink */
+.tool-btn[aria-pressed="true"], #tlOpenToggle[aria-pressed="true"] { background: var(--raised); color: var(--ink); border: 0; }
+.tool-btn[aria-pressed="true"]:not(.lens-btn)::before, #tlOpenToggle[aria-pressed="true"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--good); vertical-align: 1px; }
+
+/* a box to type in or choose from */
+input[type="search"], input[type="text"], input[type="number"], input[type="date"], input[type="url"], input:not([type]), textarea, select, .field, .fld input {
+  border: 0; box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--corner-8); background-color: var(--raised);
+  transition: box-shadow var(--speed-press) var(--ease);
+}
+input[type="search"]:hover, input[type="text"]:hover, input[type="number"]:hover, select:hover { box-shadow: inset 0 0 0 1px rgb(var(--ink-a) / 0.28); }
+input[type="search"]:focus-visible, input[type="text"]:focus-visible, input[type="number"]:focus-visible, input[type="url"]:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--flag), 0 0 0 4px rgb(228 82 27 / 0.14); }
+select { appearance: none; -webkit-appearance: none; min-height: var(--control-in); padding: 0 30px 0 10px; font: 600 var(--type-13) var(--body); color: var(--ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2336453d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center; }
+/* a square tick, drawn: ink when on */
+input[type="checkbox"]:not(.tick):not([role="switch"]) { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; margin: 0; flex: none; vertical-align: -4px; border-radius: 5px; background: var(--raised); box-shadow: inset 0 0 0 1.5px rgb(var(--ink-a) / 0.32); transition: background-color var(--speed-press) var(--ease), box-shadow var(--speed-press) var(--ease); cursor: pointer; }
+input[type="checkbox"]:not(.tick):not([role="switch"]):checked { background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='m4.6 9.4 2.9 2.9 5.9-6.2' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat; box-shadow: none; }
+.help-btn { border: 0; box-shadow: var(--shadow-rest); background: var(--raised); color: var(--ink-2); }
+
+/* a menu and a hint float */
+.menu-pop, .hint, .tip { border: 0; box-shadow: var(--shadow-float); border-radius: var(--corner-12); }
+.menu-pop button:hover { background: var(--tint); }
+.dialog, dialog { border: 0; box-shadow: var(--shadow-float); }
+dialog::backdrop { background: rgb(var(--ink-a) / 0.28); }
+
+/* ── 4. the frame: the header is a plate ── */
+.top { margin: var(--gap-plate) var(--gap-plate) 0; padding: 7px 10px 7px 16px; background: var(--raised); border: 0; border-radius: var(--corner-plate); box-shadow: var(--shadow-card); position: relative; z-index: 30; }
+body[data-view="map"] .top, body[data-view="timeline"] .top { box-shadow: var(--shadow-plate); }
+.brand { align-items: center; gap: 9px; }
+.brand-mark { width: 13px; height: 13px; transform: rotate(-45deg); }
+.brand-name { font: 700 var(--type-18)/1 var(--display); letter-spacing: -0.025em; }
+.brand-sub { font: 500 var(--type-13) var(--body); color: var(--muted); }
+.brand-sub b { color: var(--muted); font-weight: 500; }
+.build-chip { border: 0; background: var(--track); color: var(--muted); font: 500 var(--type-11) var(--body); font-variant-numeric: tabular-nums; min-height: 22px; }
+.build-chip:hover { background: var(--tint-2); }
+.views button { padding: 5px 13px; font-size: var(--type-13); }
+.top .icon-btn { box-shadow: none; background: none; border-radius: var(--corner-pill); color: var(--ink-2); }
+.top .icon-btn:not(:disabled):hover { background: var(--tint); }
+.save-menu { border: 0; background: var(--track); border-radius: var(--corner-pill); }
+.save-menu .save-state { border-radius: var(--corner-pill) 0 0 var(--corner-pill); }
+.settle-badge, #settleBadge { border: 0; box-shadow: none; background: var(--track); }
+
+/* ── 5. the Map: the farm to the window's edges, the planner's parts as plates over it ── */
+body[data-view="map"], body[data-view="timeline"] { background: var(--look-ground-deep); }
+.work { gap: 0; }
+.library { margin: var(--gap-plate) 0 var(--gap-plate) var(--gap-plate); border: 0; border-radius: var(--corner-plate); background: var(--raised); box-shadow: var(--shadow-plate); overflow: hidden; position: relative; z-index: 20; }
+.library h2, .insp-head h2 { font: 700 var(--type-18)/1.1 var(--display); }
+.library header { padding: 14px 12px 10px; gap: 10px; }
+#libSearch { height: var(--control); padding: 0 10px; background: var(--track); box-shadow: none; }
+#libSearch:focus-visible { background: var(--raised); }
+.lib-shut { border: 0; background: none; border-radius: var(--corner-pill); }
+.lib-shut:hover { background: var(--tint); }
+.lib-list { padding: 0 6px 8px; }
+.lib-row { height: 36px; border: 0; border-radius: var(--corner-8); padding: 0 6px 0 6px; gap: 10px; transition: background-color var(--speed-press) var(--ease); }
+.lib-row:hover { background: var(--tint); border: 0; }
+.lib-row.armed { background: var(--ink); }
+.lib-row .thumb, .lib-row img, .lib-row .ph { border-radius: 7px; }
+.lib-name { font-size: var(--type-13); font-weight: 600; letter-spacing: -0.005em; }
+.lib-count { font: 500 var(--type-11) var(--body); font-variant-numeric: tabular-nums; }
+.lib-var { height: 30px; }
+.lib-vars { border-left: 0; margin-left: 12px; }
+.lib-hint, .lib-foot { border-top: 1px solid var(--line-soft); color: var(--muted); }
+
+.stage { position: relative; z-index: 1; }
+.view-map { overflow: visible; background: none; margin: var(--gap-plate); border-radius: 14px; }
+.view-map:has(> #map.on-photo) { background: none; box-shadow: none; }
+#map { overflow: visible; background: none; }
+#map.on-photo { background: none; }
+.map-sheet { border-radius: 10px; box-shadow: 0 0 0 1px rgb(var(--ink-a) / 0.22), 0 2px 4px rgb(var(--ink-a) / 0.22), 0 14px 28px -6px rgb(var(--ink-a) / 0.26), 0 40px 80px -24px rgb(var(--ink-a) / 0.4); }
+.on-photo .plate { fill: rgb(246 247 245 / 0.95); stroke: rgb(var(--ink-a) / 0.16); filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3)) drop-shadow(0 6px 10px rgb(0 0 0 / 0.22)); }
+.map-tools { top: 0; right: 0; gap: 6px; }
+.map-tools .tool-btn, .map-tools .icon-btn, .map-tools .help-btn { box-shadow: var(--shadow-plate); height: 34px; }
+.map-tools .tool-btn { padding: 0 12px; }
+.map-scale { left: 12px; top: 8px; font: 600 var(--type-11)/15px var(--body); font-variant-numeric: tabular-nums; }
+.map-scale::before { border: 0; background: var(--raised); box-shadow: var(--shadow-plate); border-radius: var(--corner-8); }
+.map-foot { left: 0; right: 0; bottom: 0; }
+.map-bar { background: var(--raised); border: 0; border-radius: var(--corner-12); box-shadow: var(--shadow-plate); padding: 6px 6px 6px 14px; }
+.bar-title { font: 600 var(--type-13) var(--body); color: var(--ink); line-height: 26px; }
+/* a garden's name: the same dark tag, in the text face and sentence case where capitals stood */
+.garden-label { font-family: var(--display); font-weight: 650; letter-spacing: 0; }
+.garden-pill { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.28)); }
+
+/* the season: a plate under the map */
+.season { margin: 0 var(--gap-plate) var(--gap-plate); border: 0; border-radius: var(--corner-plate); background: var(--raised); box-shadow: var(--shadow-plate); padding: 10px 16px 8px 10px; position: relative; z-index: 20; }
+.date-big { font: 700 28px/1 var(--display); letter-spacing: -0.03em; }
+.date-sub { font: 500 var(--type-11) var(--body); color: var(--muted); }
+.date-read:hover { border-color: transparent; background: var(--tint); }
+.season .icon-btn { box-shadow: none; background: none; border-radius: var(--corner-pill); }
+.season .icon-btn:hover { background: var(--tint); }
+.season .tool-btn { box-shadow: inset 0 0 0 1px var(--line); }
+.season-month { font: 500 var(--type-11) var(--body); border-left-color: var(--line-soft); }
+.season-peak { font: 500 var(--type-11) var(--body); }
+
+/* the card that floats */
+.lrf-card, .card.float { border: 0; border-radius: var(--corner-20); box-shadow: var(--shadow-float); background: var(--raised); }
+.card-title h2 { font: 700 var(--type-24)/1.1 var(--display); letter-spacing: -0.025em; }
+
+/* ── 6. the pages that are read: a sheet on the ground ── */
+.as th, .hv thead th, .sd thead th, .au th, .yc-grid thead th, .wkp thead th { font: 500 var(--type-11) var(--body); color: var(--muted); letter-spacing: 0; }
+.as td, .as th, .hv th, .hv td { border-bottom-color: var(--line-soft); }
+.eyebrow { font: 500 var(--type-13) var(--body); color: var(--muted); }
+.frame-figs { color: var(--muted); }
+.frame-figs b, .frame-figs strong { color: var(--ink); }
+.card { border: 0; box-shadow: var(--shadow-card); border-radius: var(--corner-20); }
+.toast { border: 0; border-radius: var(--corner-pill); box-shadow: var(--shadow-float); }
+
+@media (prefers-reduced-motion: reduce) { .btn, .tool-btn, .icon-btn, .chip, .seg button, .views button { transition: none; scale: none !important; } }
+
+
+/* ── 7. second pass ── */
+/* every switch is the same switch: Tasks' Day / Week and its tabs, the Assumptions' halves, a picking pattern */
+.tk-mode, .tk-tabs, .yc-hw { border: 0; background: var(--track); padding: 3px; gap: 2px; border-radius: var(--corner-8); }
+.tk-mode button, .tk-tabs button, .yc-hw button, .yc-hw-n { background: none; border: 0; border-radius: calc(var(--corner-8) - 3px); color: var(--ink-2); }
+.seg button[aria-pressed="true"], .tk-mode button[aria-pressed="true"], .tk-tabs button[aria-selected="true"], .yc-hw button[aria-pressed="true"], .yc-hw-n.on, .ah-fit[aria-pressed="true"] {
+  background: var(--raised); color: var(--ink); border-color: transparent; box-shadow: 0 0 0 1px rgb(var(--ink-a) / 0.05), 0 1px 2px rgb(var(--ink-a) / 0.14), 0 3px 6px -2px rgb(var(--ink-a) / 0.12); }
+.seg button, .as-mode button, .as-way button { white-space: nowrap; }
+.seg button small { display: inline; margin-left: 5px; }
+.su-then .chip[aria-pressed="true"] { background: var(--tint-2); color: var(--ink); box-shadow: inset 0 0 0 1.5px rgb(var(--ink-a) / 0.55); }
+/* the row picked in a list: a tint and a bar of ink at its edge, not a block of ink */
+.yc-item[aria-current="true"] { background: var(--tint-2); color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+.yc-item[aria-current="true"] small, .yc-item[aria-current="true"] small.warn { color: var(--muted); opacity: 1; }
+.yc-item { border-radius: var(--corner-8); }
+
+/* a box inside a table is quiet until it is wanted */
+td select, td input[type="text"], td input[type="number"], td input:not([type]), .sd td select, .as td select { box-shadow: none; background-color: transparent; }
+td select:hover, td input[type="text"]:hover, td input[type="number"]:hover, td input:not([type]):hover { box-shadow: inset 0 0 0 1px var(--line); background-color: var(--raised); }
+td select { padding-left: 6px; background-position: right 6px center; min-height: 26px; }
+
+/* the three kinds of page. The farm: plates over the map. The desk: cards on the ground (Tasks, Water). The sheet: one
+   white page on the ground, for what is read (Forecast, Nursery, Seeds, Successions, Assumptions) */
+.view-sow, .view-water { background: transparent; }
+.view-assume, .view-seeds, .view-trays, .view-harvest, .view-succession { background: var(--raised); margin: var(--gap-plate) var(--gap-plate) 0; border-radius: var(--corner-plate) var(--corner-plate) 0 0; box-shadow: var(--shadow-card); }
+.view-timeline { background: var(--raised); margin: var(--gap-plate); border-radius: var(--corner-plate); box-shadow: var(--shadow-plate); overflow: hidden; }
+.tl-head, .tl-corner { background: var(--raised); }
+.tl-tools { padding: 10px 12px; border-bottom-color: var(--line-soft); }
+.tl-tools > button, .tl-zoom > button { border: 0; box-shadow: var(--shadow-rest); }
+.hv-scroll { border: 0; box-shadow: inset 0 0 0 1px var(--line-soft); border-radius: var(--corner-12); }
+.sd-panel { border-left-color: var(--line-soft); }
+.sd-panel.has-card { background: var(--look-ground); }
+
+/* the figure that leads a page is allowed to lead */
+.fc-fig.lead b { font: 700 40px/1 var(--display); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.as-head h2, .sd-title h2, .su-head h2, .wf-title h2, .tr-wrap > h2 { letter-spacing: -0.028em; }
+
+/* the season's curve is the farm's green */
+.season-area { fill: color-mix(in srgb, var(--good) 20%, transparent); }
+.season-line { stroke: var(--good); stroke-width: 1.75px; }
+.season-frost b { background: var(--raised); }
+
+/* a garden's plate lifts a little, without a dark frame */
+.on-photo .plate { filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.22)) drop-shadow(0 5px 9px rgb(0 0 0 / 0.16)); }
+
+/* ── 8. motion: a change of page keeps the frame still and slides the chosen tab ── */
+@media (prefers-reduced-motion: no-preference) {
+  .top { view-transition-name: lrf-top; }
+  .views button[aria-pressed="true"] { view-transition-name: lrf-tab; }
+  ::view-transition-group(lrf-tab) { animation-duration: 260ms; animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1); }
+  ::view-transition-old(root) { animation: lrf-out 120ms ease-out both; }
+  ::view-transition-new(root) { animation: lrf-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  ::view-transition-old(lrf-top), ::view-transition-new(lrf-top) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-old(lrf-top) { display: none; }
+  @keyframes lrf-out { to { opacity: 0; } }
+  @keyframes lrf-in { from { opacity: 0; translate: 0 6px; } }
+  /* what floats arrives from where it was asked for */
+  .lrf-card:not(.leaving) { animation: lrf-card-in 260ms cubic-bezier(0.2, 0.9, 0.25, 1) both; transform-origin: top right; }
+  @keyframes lrf-card-in { from { opacity: 0; scale: 0.97; translate: 10px 0; } }
+  .menu-pop:not([hidden]) { animation: lrf-pop-in 160ms cubic-bezier(0.2, 0.9, 0.25, 1) both; transform-origin: top right; }
+  @keyframes lrf-pop-in { from { opacity: 0; scale: 0.96; } }
+}
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+
+/* ── 9. the look lab (preview only): flip between today's look and this one, and turn four dials ── */
+.lab-btn { position: fixed; right: 16px; bottom: 16px; z-index: 90; height: 36px; padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: #13241c; color: #fff; font: 600 13px "Instrument Sans", system-ui, sans-serif; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgb(19 36 28 / 0.3), 0 12px 28px -8px rgb(19 36 28 / 0.5); cursor: pointer; }
+.lab-btn i { width: 8px; height: 8px; border-radius: 50%; background: #e4521b; }
+body[data-view="map"] .lab-btn, body[data-view="timeline"] .lab-btn { bottom: 112px; }
+.lab { position: fixed; inset: auto 16px 62px auto; margin: 0; z-index: 91; width: 300px; padding: 16px; border: 0; border-radius: 18px; background: #fff; color: #13241c; font: 500 13px/1.35 "Instrument Sans", system-ui, sans-serif; box-shadow: 0 0 0 1px rgb(19 36 28 / 0.08), 0 12px 24px -6px rgb(19 36 28 / 0.18), 0 36px 72px -18px rgb(19 36 28 / 0.4); }
+body[data-view="map"] .lab, body[data-view="timeline"] .lab { bottom: 158px; }
+.lab h4 { margin: 0 0 2px; font: 700 16px/1.2 "Instrument Sans", system-ui, sans-serif; letter-spacing: -0.02em; }
+.lab p { margin: 0 0 12px; color: #647069; }
+.lab .lab-flip { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: 10px; background: rgb(19 36 28 / 0.07); margin-bottom: 14px; }
+.lab .lab-flip button { height: 30px; border: 0; border-radius: 7px; background: none; font: 600 13px "Instrument Sans", system-ui, sans-serif; color: #36453d; cursor: pointer; }
+.lab .lab-flip button[aria-pressed="true"] { background: #fff; color: #13241c; box-shadow: 0 1px 2px rgb(19 36 28 / 0.18); }
+.lab label { display: grid; grid-template-columns: 86px 1fr 34px; align-items: center; gap: 8px; margin: 7px 0; color: #36453d; }
+.lab label output { text-align: right; font-variant-numeric: tabular-nums; color: #647069; }
+.lab input[type="range"] { width: 100%; accent-color: #13241c; }
+.lab .lab-foot { display: flex; gap: 8px; margin-top: 12px; }
+.lab .lab-foot button { flex: 1; height: 32px; border: 0; border-radius: 9px; background: #fff; box-shadow: 0 0 0 1px rgb(19 36 28 / 0.14); font: 600 13px "Instrument Sans", system-ui, sans-serif; color: #13241c; cursor: pointer; }
+.lab .lab-foot button.main { background: #13241c; color: #fff; box-shadow: none; }
+.lab kbd { font: 600 11px ui-monospace, Menlo, Consolas, monospace; padding: 1px 5px; border-radius: 5px; background: rgb(19 36 28 / 0.08); }
+
+/* ── 10. third pass ── */
+.yc-hw-n { border-left: 0; }
+.yc-hw-n.on button, .yc-hw-n.on .yc-unit { color: var(--ink); }
+.yc-hw .yc-box input, .as.ah .yc-hw input { box-shadow: inset 0 0 0 1px var(--line); }
+/* a form's boxes are boxes; a list's are quiet */
+.yc td input[type="text"], .yc td input[type="number"], .yc td input:not([type]), .yc td select { box-shadow: inset 0 0 0 1px var(--line); background-color: var(--raised); }
+select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2336453d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 9px center !important; }
+/* the strip that says no plan is here: a plate, in the flag's tint */
+.first-run { margin: var(--gap-plate) var(--gap-plate) 0; border: 0; border-radius: var(--corner-plate); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--flag) 55%, transparent), var(--shadow-card); position: relative; z-index: 25; }
+.loose, .find, .find-sheet { border: 0; box-shadow: var(--shadow-float); }
+/* a farm with no photo stands on a quiet green, not on grey (the owner's, Dec 5: a green that is easy on the eye) */
+body[data-view="map"]:has(#map:not(.on-photo)) { background: oklch(0.86 0.035 145); }
+#map:not(.on-photo) .plate { fill: rgb(250 251 249 / 0.96); stroke: rgb(var(--ink-a) / 0.14); filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.12)) drop-shadow(0 5px 10px rgb(0 0 0 / 0.1)); }
+/* photographs get room: in the library a variety's picture is read, not guessed at */
+.lib-row > .thumb { width: 28px !important; height: 28px !important; border-radius: 8px; }
+.lib-var > .thumb { width: 24px !important; height: 24px !important; }
+.thumb.key { border-left-width: 3px; }
