@@ -665,4 +665,6 @@ td, th, .tr-stat b, .frame-figs b, .fc-fig b, .tk-up-fig b, .lib-count { font-va
 .tk-row:hover { background: rgb(var(--ink-a) / 0.025); }
 /* a planting's name in a bed's card is read whole: it takes a second line before it is cut */
 .bed-planting-copy .row-name { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+/* the Forecast's bar keeps to one line on a laptop */
+.hv-bar .seg button { padding-inline: var(--space-8); }
 }
