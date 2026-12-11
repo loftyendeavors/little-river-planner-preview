@@ -26,8 +26,6 @@
   const DIALS = [
     { id: 'tone', label: 'Ground tone', min: 60, max: 250, step: 1, start: 135, word: v => (v < 100 ? 'warm' : v > 180 ? 'cool' : 'neutral') },
     { id: 'light', label: 'Ground light', min: 0.92, max: 0.985, step: 0.005, start: 0.955, word: v => Math.round(v * 100) + '%' },
-    { id: 'round', label: 'Roundness', min: 0.5, max: 1.5, step: 0.05, start: 1, word: v => Math.round(v * 100) + '%' },
-    { id: 'depth', label: 'Depth', min: 0.3, max: 1.8, step: 0.05, start: 1, word: v => Math.round(v * 100) + '%' },
   ];
   let kept = {};
   try { kept = JSON.parse(root.localStorage.getItem(KEY) || '{}') || {}; } catch (_) { kept = {}; }
@@ -36,8 +34,6 @@
     const st = doc.documentElement.style, tone = val(DIALS[0]), light = val(DIALS[1]);
     st.setProperty('--look-ground', `oklch(${light} 0.004 ${tone})`);
     st.setProperty('--look-ground-deep', `oklch(${Math.max(0.86, light - 0.04)} 0.008 ${tone})`);
-    st.setProperty('--round', String(val(DIALS[2])));
-    st.setProperty('--depth', String(val(DIALS[3])));
   }
   function keep() { try { root.localStorage.setItem(KEY, JSON.stringify(kept)); } catch (_) { /* a preview: nothing is lost */ } }
   function flip(to) {
