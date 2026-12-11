@@ -1,6 +1,6 @@
 # The look preview
 
-`/look/` is the planner at build 0.169 (main `408b1da`) with a proposed look laid over it, for the owner to see on his own plan. It is a preview: nothing here is part of the planner.
+`/look/` is the planner at build 0.169 (main `408b1da`) with a proposed look laid over it, for the owner to see on his own plan. Second pass, Dec 11 afternoon: one frame for every page, one masthead, one table, one card, and parts side by side where a page is wide. It is a preview: nothing here is part of the planner.
 
 - `css/look.css`: the look, one layer after `css/app.css`. `css/look-preview.css`: says "Preview: not saved" where saving is said.
 - `js/look.js`: a press on a tab as one movement, and the look lab (the ` key flips today's look and the proposed one; four dials).
