@@ -541,7 +541,7 @@ body[data-view="map"]:has(#map:not(.on-photo)) { background: oklch(0.86 0.035 14
 .hv-wrap .as-head, .hv-wrap .tr-stats, .hv-wrap .fc-figs, .hv-bar, .hv-wrap > .hv-note,
 .hv-wrap:has(.hv-scroll.fit) :is(.as-head, .fc-figs, .hv-bar) { max-width: none; margin-inline: 0; }
 .hv-scroll, .hv-wrap .hv-scroll.fit { width: auto; max-width: 100%; margin-inline: 0; }
-.view-assume .as-mode { width: auto; }
+.view-assume .as-mode { width: fit-content; max-width: 100%; }
 .bn-pools, .bn-facts { max-width: none; }
 
 /* the tabs stand over the page they open */
@@ -625,17 +625,35 @@ dialog, .dialog { border-radius: var(--corner-20); }
   .sw-wrap > .tk-top, .sw-wrap > .tk-week { grid-column: 1 / -1; }
   .sw-wrap > .tk-upcoming { grid-column: 2; grid-row: 3 / span 3; }
   .tk-up-row, .tk-upcoming > header { grid-template-columns: 132px minmax(0, 1fr) minmax(0, 1fr) 14px; column-gap: var(--space-16); }
-  #wfWrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--space-24); align-items: start; }
-  #wfWrap > * { grid-column: 1 / -1; }
-  #wfWrap > .wf-board { grid-column: auto; }
+  #wfWrap { display: block; columns: 2; column-gap: var(--space-24); }
+  #wfWrap > * { break-inside: avoid; margin-bottom: var(--space-20, 20px); }
+  #wfWrap > :not(.wf-board) { column-span: all; }
 }
 @container page (min-width: 1500px) {
-  .bn-setup { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: var(--space-24); align-items: start; }
-  .bn-setup > * { grid-column: 1 / -1; }
-  .bn-setup > #bnEditor { grid-column: 1; grid-row: span 2; }
-  .bn-setup > #bnRules, .bn-setup > #bnCount { grid-column: 2; }
   .tr-wrap[data-tab="supplies"] { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); column-gap: var(--space-24); align-items: start; align-content: start; }
   .tr-wrap[data-tab="supplies"] > * { grid-column: 1 / -1; }
   .tr-wrap[data-tab="supplies"] > .bn-sup { grid-column: 1; }
   .tr-wrap[data-tab="supplies"] > .wf-block { grid-column: 2; }
 }
+
+@container page (min-width: 1620px) {
+  .bn-setup { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; column-gap: var(--space-24); align-items: start; }
+  .bn-setup > * { grid-column: 1 / -1; }
+  .bn-setup > #bnEditor { grid-column: 1; grid-row: 3 / 6; }
+  .bn-setup > #bnRules { grid-column: 2; grid-row: 3; }
+  .bn-setup > #bnCount { grid-column: 2; grid-row: 4; }
+}
+
+/* ── 11.10 rough spots, found on the owner's plan ── */
+/* Upcoming weeks: the name has its own line, the two column names stand over their columns */
+.tk-upcoming > header > h3 { grid-column: 1 / -1; }
+.tk-upcoming > header > span:first-of-type { grid-column: 2; }
+/* a box in a table row waits: no ring until the pointer or the keyboard is on it */
+.bn-benches select, .bn-benches input, .tr-plan td select, .tr-plan td input, .bn-sup td input, .bn-cool-table select, .bn-cool-table input { border-color: transparent; }
+.bn-benches select:hover, .bn-benches input:hover, .tr-plan td select:hover, .tr-plan td input:hover, .bn-sup td input:hover,
+.bn-benches select:focus, .bn-benches input:focus, .tr-plan td select:focus, .tr-plan td input:focus { border-color: var(--line); }
+/* Yield and price: the picking pattern fits its column */
+.view-assume .as.ah th.ah-days { width: 172px; }
+.as.ah .yc-hw { padding: 2px; gap: 0; }
+.as.ah .yc-hw button { padding: 0 8px; }
+.as.ah .yc-hw-n { padding-right: 6px; gap: 2px; }
